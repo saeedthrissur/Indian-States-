@@ -4,9 +4,16 @@ import {
   LanguageCode,
   MapDefinition,
   MapNodeTemplate,
+  MatchDurationMode,
   MatchFormat,
   Point,
 } from '../types/game';
+import {
+  CompactPoint,
+  OFFICIAL_INDIA_STATES,
+  OFFICIAL_STATE_DISTRICTS,
+  OfficialDistrictGeo,
+} from './indiaGeoMaps';
 
 export interface IndianStateRecord {
   stateName: string;
@@ -645,15 +652,93 @@ export function getNextNeighborState(
   return remaining?.stateName ?? currentState;
 }
 
+function toPoints(ring: CompactPoint[]): Point[] {
+  return ring.map(([x, y]) => ({ x, y }));
+}
+
+function computeRingCenterAndArea(ring: Point[]): { center: Point; area: number } {
+  if (ring.length === 0) return { center: { x: 400, y: 480 }, area: 0 };
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let sx = 0;
+  let sy = 0;
+  for (const p of ring) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+    sx += p.x;
+    sy += p.y;
+  }
+  return {
+    center: {
+      x: Math.round(sx / ring.length),
+      y: Math.round(sy / ring.length),
+    },
+    area: Math.max(1, (maxX - minX) * (maxY - minY)),
+  };
+}
+
+function clipPolygonHalfPlane(
+  poly: Point[],
+  axis: 'x' | 'y',
+  value: number,
+  keepLess: boolean
+): Point[] {
+  if (poly.length < 3) return [];
+  const out: Point[] = [];
+  const isInside = (p: Point) => (keepLess ? p[axis] <= value : p[axis] >= value);
+  const intersect = (a: Point, b: Point): Point => {
+    const da = a[axis] - value;
+    const db = b[axis] - value;
+    const t = da / (da - db || 1e-6);
+    return {
+      x: Math.round(a.x + (b.x - a.x) * t),
+      y: Math.round(a.y + (b.y - a.y) * t),
+    };
+  };
+
+  for (let i = 0; i < poly.length; i++) {
+    const curr = poly[i];
+    const prev = poly[(i + poly.length - 1) % poly.length];
+    const currIn = isInside(curr);
+    const prevIn = isInside(prev);
+    if (currIn) {
+      if (!prevIn) out.push(intersect(prev, curr));
+      out.push(curr);
+    } else if (prevIn) {
+      out.push(intersect(prev, curr));
+    }
+  }
+  return out.length >= 3 ? out : [];
+}
+
+function getOfficialDistrictsForState(stateName: string): OfficialDistrictGeo[] {
+  if (OFFICIAL_STATE_DISTRICTS[stateName]) return OFFICIAL_STATE_DISTRICTS[stateName];
+  const key = Object.keys(OFFICIAL_STATE_DISTRICTS).find(
+    (k) => k.toLowerCase() === stateName.toLowerCase()
+  );
+  return key ? OFFICIAL_STATE_DISTRICTS[key] : [];
+}
+
+interface BuiltDistrictSector {
+  label: string;
+  center: Point;
+  polygon: Point[];
+  extraPolygons: Point[][];
+}
+
 /**
- * Generates a clean, crisp, contiguous polygon district battle map (800 x 960)
- * for ANY chosen Indian State / UT, placing the player's chosen starting district
- * at their home stronghold and including strategic Slow Areas & Radar Turrets.
+ * Generates an official-proportion district battle map (800 x 960) for ANY of the 36
+ * Indian States & Union Territories using real Survey-of-India / DataMeet polygons.
  */
 export function generateStateDistrictBattleMap(
   stateName: string,
   startDistrictName: string,
-  matchFormat: MatchFormat = 'ARENA_4P'
+  matchFormat: MatchFormat = 'ARENA_4P',
+  durationMode: MatchDurationMode = 'STATE_CONQUEST'
 ): MapDefinition {
   const st = getStateRecord(stateName);
   const allDistricts = [...st.districts];
@@ -662,96 +747,226 @@ export function generateStateDistrictBattleMap(
     allDistricts.find((d) => d.toLowerCase() === startDistrictName.toLowerCase()) ??
     allDistricts[0];
 
-  const others = allDistricts.filter((d) => d !== resolvedStart);
-  const startIdx = Math.max(0, allDistricts.indexOf(resolvedStart));
-  const rotatedOthers = [
-    ...others.slice(startIdx % Math.max(1, others.length)),
-    ...others.slice(0, startIdx % Math.max(1, others.length)),
-  ];
+  const rawGeo = getOfficialDistrictsForState(st.stateName);
 
-  const fillerZones = [
-    `${st.capital} North`,
-    `${st.capital} South`,
-    `${st.capital} East`,
-    `${st.capital} West`,
-    `${st.stateName} Coast`,
-    `${st.stateName} Ridge`,
-    `${st.stateName} Valley`,
-  ];
-
-  const chosenNames = [resolvedStart, ...rotatedOthers].slice(0, 12);
-  let fIdx = 0;
-  while (chosenNames.length < 7 && fIdx < fillerZones.length) {
-    const fName = fillerZones[fIdx++];
-    if (!chosenNames.includes(fName)) chosenNames.push(fName);
-  }
-
-  const count = chosenNames.length;
-  const cols = count <= 6 ? 2 : 3;
-  const rows = Math.ceil(count / cols);
-
-  const left = 95;
-  const right = 705;
-  const top = 115;
-  const bottom = 845;
-  const cellW = (right - left) / cols;
-  const cellH = (bottom - top) / rows;
-
-  const seedBase = st.stateName.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
-  const pseudoRand = (r: number, c: number, axis: number) => {
-    const v = Math.sin(seedBase * 13.7 + r * 37.3 + c * 91.1 + axis * 53.9) * 10000;
-    return v - Math.floor(v) - 0.5;
-  };
-
-  const gridPts: Point[][] = [];
-  for (let r = 0; r <= rows; r++) {
-    const rowPts: Point[] = [];
-    for (let c = 0; c <= cols; c++) {
-      const isOuterX = c === 0 || c === cols;
-      const isOuterY = r === 0 || r === rows;
-      const jx = (isOuterX ? 0.35 : 0.32) * cellW * pseudoRand(r, c, 1);
-      const jy = (isOuterY ? 0.32 : 0.32) * cellH * pseudoRand(r, c, 2);
-      rowPts.push({
-        x: Math.round(left + c * cellW + jx),
-        y: Math.round(top + r * cellH + jy),
+  // Merge duplicate district names in rawGeo (multi-polygon islands/exclaves)
+  const mergedMap = new Map<string, { name: string; center: Point; polys: Point[][] }>();
+  for (const g of rawGeo) {
+    const k = g.name.trim().toLowerCase();
+    const converted = g.polygons.map(toPoints).filter((r) => r.length >= 3);
+    if (converted.length === 0) continue;
+    const existing = mergedMap.get(k);
+    if (existing) {
+      existing.polys.push(...converted);
+    } else {
+      mergedMap.set(k, {
+        name: g.name,
+        center: { x: g.center[0], y: g.center[1] },
+        polys: converted,
       });
     }
-    gridPts.push(rowPts);
   }
 
-  const playerCellIdx = count - cols >= 0 ? count - cols : 0;
-  const orderedNames = [...chosenNames];
-  const startPos = orderedNames.indexOf(resolvedStart);
-  if (startPos !== -1 && startPos !== playerCellIdx) {
-    [orderedNames[startPos], orderedNames[playerCellIdx]] = [
-      orderedNames[playerCellIdx],
-      orderedNames[startPos],
+  let sectors: BuiltDistrictSector[] = [];
+  const mergedList = Array.from(mergedMap.values());
+
+  if (mergedList.length > 0 && mergedList.length < 6) {
+    // Tiny UTs / island groups: subdivide largest real polygons cleanly so all >= 6 nodes preserve true borders
+    const pool: Array<{ nameHint: string; poly: Point[]; area: number; center: Point }> = [];
+    for (const d of mergedList) {
+      for (const ring of d.polys) {
+        const meta = computeRingCenterAndArea(ring);
+        pool.push({ nameHint: d.name, poly: ring, area: meta.area, center: meta.center });
+      }
+    }
+
+    let splitGuard = 0;
+    while (pool.length < 7 && splitGuard < 16) {
+      splitGuard++;
+      pool.sort((a, b) => b.area - a.area);
+      const largest = pool[0];
+      if (!largest || largest.area < 400) break;
+
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const p of largest.poly) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      const w = maxX - minX;
+      const h = maxY - minY;
+      const axis: 'x' | 'y' = w >= h ? 'x' : 'y';
+      const mid = axis === 'x' ? Math.round((minX + maxX) / 2) : Math.round((minY + maxY) / 2);
+
+      const leftPoly = clipPolygonHalfPlane(largest.poly, axis, mid, true);
+      const rightPoly = clipPolygonHalfPlane(largest.poly, axis, mid, false);
+      if (leftPoly.length >= 3 && rightPoly.length >= 3) {
+        pool.shift();
+        const m1 = computeRingCenterAndArea(leftPoly);
+        const m2 = computeRingCenterAndArea(rightPoly);
+        pool.push({ nameHint: largest.nameHint, poly: leftPoly, area: m1.area, center: m1.center });
+        pool.push({ nameHint: largest.nameHint, poly: rightPoly, area: m2.area, center: m2.center });
+      } else {
+        break;
+      }
+    }
+
+    const sectorLabels = [
+      resolvedStart,
+      ...allDistricts.filter((d) => d.toLowerCase() !== resolvedStart.toLowerCase()),
+      `${st.capital} North`,
+      `${st.capital} South`,
+      `${st.capital} East`,
+      `${st.capital} West`,
+      `${st.stateName} Central`,
+      `${st.stateName} Coast`,
+    ];
+    sectors = pool.slice(0, 12).map((item, idx) => ({
+      label: sectorLabels[idx] ?? `${item.nameHint} ${idx + 1}`,
+      center: item.center,
+      polygon: item.poly,
+      extraPolygons: [],
+    }));
+  } else if (mergedList.length >= 6 && mergedList.length <= 18) {
+    sectors = mergedList.map((d) => ({
+      label: d.name,
+      center: d.center,
+      polygon: d.polys[0],
+      extraPolygons: d.polys.slice(1),
+    }));
+  } else if (mergedList.length > 18) {
+    // Cluster large states (>18 districts) into 14 well-spread real district sectors, keeping entire state outline intact
+    const startMatchIdx = mergedList.findIndex(
+      (d) =>
+        d.name.toLowerCase() === resolvedStart.toLowerCase() ||
+        d.name.toLowerCase().includes(resolvedStart.toLowerCase()) ||
+        resolvedStart.toLowerCase().includes(d.name.toLowerCase())
+    );
+    const firstAnchorIdx = startMatchIdx >= 0 ? startMatchIdx : 0;
+    const anchorIndices: number[] = [firstAnchorIdx];
+    const targetCount = 14;
+
+    while (anchorIndices.length < targetCount && anchorIndices.length < mergedList.length) {
+      let bestIdx = -1;
+      let bestMinDist = -1;
+      for (let i = 0; i < mergedList.length; i++) {
+        if (anchorIndices.includes(i)) continue;
+        let minD = Infinity;
+        for (const aIdx of anchorIndices) {
+          const d = Math.hypot(
+            mergedList[i].center.x - mergedList[aIdx].center.x,
+            mergedList[i].center.y - mergedList[aIdx].center.y
+          );
+          if (d < minD) minD = d;
+        }
+        if (minD > bestMinDist) {
+          bestMinDist = minD;
+          bestIdx = i;
+        }
+      }
+      if (bestIdx === -1) break;
+      anchorIndices.push(bestIdx);
+    }
+
+    const anchorSectors: BuiltDistrictSector[] = anchorIndices.map((idx) => {
+      const d = mergedList[idx];
+      return {
+        label: idx === firstAnchorIdx ? resolvedStart : d.name,
+        center: d.center,
+        polygon: d.polys[0],
+        extraPolygons: d.polys.slice(1),
+      };
+    });
+
+    for (let i = 0; i < mergedList.length; i++) {
+      if (anchorIndices.includes(i)) continue;
+      const d = mergedList[i];
+      let nearestSlot = 0;
+      let minD = Infinity;
+      for (let sIdx = 0; sIdx < anchorSectors.length; sIdx++) {
+        const dist = Math.hypot(
+          d.center.x - anchorSectors[sIdx].center.x,
+          d.center.y - anchorSectors[sIdx].center.y
+        );
+        if (dist < minD) {
+          minD = dist;
+          nearestSlot = sIdx;
+        }
+      }
+      anchorSectors[nearestSlot].extraPolygons.push(...d.polys);
+    }
+
+    sectors = anchorSectors;
+  } else {
+    // Fallback if a custom name isn't matched (uses state polygon if found)
+    const stateGeo = OFFICIAL_INDIA_STATES.find(
+      (s) => s.stateName.toLowerCase() === st.stateName.toLowerCase()
+    );
+    const basePoly = stateGeo
+      ? toPoints(stateGeo.polygons[0])
+      : [
+          { x: 140, y: 160 },
+          { x: 660, y: 160 },
+          { x: 660, y: 800 },
+          { x: 140, y: 800 },
+        ];
+    const m = computeRingCenterAndArea(basePoly);
+    sectors = [
+      { label: resolvedStart, center: m.center, polygon: basePoly, extraPolygons: [] },
     ];
   }
 
-  const rivalTopRightIdx = Math.min(count - 1, cols - 1);
-  const rivalTopLeftIdx = 0 !== playerCellIdx ? 0 : Math.min(count - 1, 1);
-  const rivalBottomRightIdx =
-    count - 1 !== playerCellIdx && count - 1 !== rivalTopRightIdx ? count - 1 : -1;
-  const centerIdx = Math.floor(count / 2);
+  // Locate player's chosen starting district node
+  let playerCellIdx = sectors.findIndex(
+    (s) =>
+      s.label.toLowerCase() === resolvedStart.toLowerCase() ||
+      s.label.toLowerCase().includes(resolvedStart.toLowerCase()) ||
+      resolvedStart.toLowerCase().includes(s.label.toLowerCase())
+  );
+  if (playerCellIdx < 0) playerCellIdx = 0;
+  sectors[playerCellIdx].label = resolvedStart;
+
+  // Pick opponent strongholds farthest from player's starting district
+  const playerCenter = sectors[playerCellIdx].center;
+  const distSorted = sectors
+    .map((s, idx) => ({
+      idx,
+      dist: Math.hypot(s.center.x - playerCenter.x, s.center.y - playerCenter.y),
+    }))
+    .filter((item) => item.idx !== playerCellIdx)
+    .sort((a, b) => b.dist - a.dist);
+
+  const rival1Idx = distSorted[0]?.idx ?? -1;
+  const rival2Idx = distSorted[1]?.idx ?? -1;
+  const rival3Idx = distSorted[2]?.idx ?? -1;
+
+  // Pick central tactical node for Radar Turret & Slow Zones
+  const nonOwnedSorted = sectors
+    .map((s, idx) => ({
+      idx,
+      centerDist: Math.hypot(s.center.x - 400, s.center.y - 480),
+    }))
+    .filter(
+      (item) =>
+        item.idx !== playerCellIdx &&
+        item.idx !== rival1Idx &&
+        item.idx !== rival2Idx &&
+        item.idx !== rival3Idx
+    )
+    .sort((a, b) => a.centerDist - b.centerDist);
+
+  const turretIdx = nonOwnedSorted[0]?.idx ?? -1;
+  const count = sectors.length;
 
   const nodes: MapNodeTemplate[] = [];
   const hazards: MapDefinition['hazards'] = [];
 
   for (let idx = 0; idx < count; idx++) {
-    const r = Math.floor(idx / cols);
-    const c = idx % cols;
-    const tl = gridPts[r][c];
-    const tr = gridPts[r][c + 1];
-    const br = gridPts[r + 1][c + 1];
-    const bl = gridPts[r + 1][c];
-
-    const poly: Point[] = [tl, tr, br, bl];
-    const center: Point = {
-      x: Math.round((tl.x + tr.x + br.x + bl.x) / 4),
-      y: Math.round((tl.y + tr.y + br.y + bl.y) / 4),
-    };
-
+    const sec = sectors[idx];
     let ownerId: FactionId = 'neutral';
     let initialTroops = 13 + ((idx * 3) % 8);
     let structureType: MapNodeTemplate['structureType'] = 'standard_base';
@@ -759,31 +974,29 @@ export function generateStateDistrictBattleMap(
     if (idx === playerCellIdx) {
       ownerId = 'player';
       initialTroops = 30;
-    } else if (matchFormat !== 'SOLO' && idx === rivalTopRightIdx) {
+    } else if (matchFormat !== 'SOLO' && idx === rival1Idx) {
       ownerId = 'rival_1';
       initialTroops = 26;
     } else if (
       (matchFormat === 'ARENA_4P' || matchFormat === 'TEAM_2V2') &&
-      idx === rivalTopLeftIdx &&
-      count >= 6
+      idx === rival2Idx
     ) {
       ownerId = 'rival_2';
       initialTroops = 25;
     } else if (
       (matchFormat === 'ARENA_4P' || matchFormat === 'TEAM_2V2') &&
-      idx === rivalBottomRightIdx &&
-      count >= 7
+      idx === rival3Idx
     ) {
       ownerId = 'rival_3';
       initialTroops = 24;
-    } else if (idx === centerIdx && count >= 6) {
+    } else if (idx === turretIdx && count >= 6) {
       structureType = 'turret_base';
       initialTroops = 18;
       hazards.push({
         id: `turret_${idx}`,
         type: 'RADAR_TURRET',
         associatedNodeId: `dist_${idx}`,
-        center,
+        center: sec.center,
         radius: 145,
         fireRate: 3.4,
       });
@@ -791,43 +1004,42 @@ export function generateStateDistrictBattleMap(
 
     nodes.push({
       id: `dist_${idx}`,
-      label: orderedNames[idx],
+      label: sec.label,
       ownerId,
-      center,
-      polygon: poly,
+      center: sec.center,
+      polygon: sec.polygon,
+      extraPolygons: sec.extraPolygons.length > 0 ? sec.extraPolygons : undefined,
       initialTroops,
       structureType,
     });
   }
 
-  // Always place strategic Slow Areas (Slow Zones) on the map so crossing corridors requires tactics!
-  const slowAnchorA = nodes[Math.min(count - 1, Math.max(0, centerIdx - 1))];
+  // Strategic Slow Areas (Slow Zones) near central corridors
+  const slowAnchorA = nodes[turretIdx >= 0 ? turretIdx : Math.floor(count / 2)];
   if (slowAnchorA) {
     hazards.push({
       id: `slow_zone_${st.stateName}_1`,
       type: 'SLOW_FIELD',
       center: {
-        x: Math.round((slowAnchorA.center.x + 400) / 2),
-        y: Math.round((slowAnchorA.center.y + 420) / 2),
+        x: Math.round((slowAnchorA.center.x + playerCenter.x) / 2),
+        y: Math.round((slowAnchorA.center.y + playerCenter.y) / 2),
       },
-      radius: 92,
+      radius: 90,
       speedMultiplier: 0.42,
     });
   }
-  if (count >= 9) {
-    const slowAnchorB = nodes[Math.min(count - 1, centerIdx + 1)];
-    if (slowAnchorB) {
-      hazards.push({
-        id: `slow_zone_${st.stateName}_2`,
-        type: 'SLOW_FIELD',
-        center: {
-          x: Math.round((slowAnchorB.center.x + 440) / 2),
-          y: Math.round((slowAnchorB.center.y + 560) / 2),
-        },
-        radius: 82,
-        speedMultiplier: 0.45,
-      });
-    }
+  if (count >= 9 && rival1Idx >= 0 && nodes[rival1Idx]) {
+    const rivalNode = nodes[rival1Idx];
+    hazards.push({
+      id: `slow_zone_${st.stateName}_2`,
+      type: 'SLOW_FIELD',
+      center: {
+        x: Math.round((rivalNode.center.x + 400) / 2),
+        y: Math.round((rivalNode.center.y + 480) / 2),
+      },
+      radius: 82,
+      speedMultiplier: 0.45,
+    });
   }
 
   return {
@@ -837,6 +1049,7 @@ export function generateStateDistrictBattleMap(
     fallbackName: `${st.stateName} Districts`,
     regionLabel: `${resolvedStart} · ${st.regionLabel}`,
     stateName: st.stateName,
+    timeLimitSec: durationMode === 'BLITZ_5M' ? 300 : undefined,
     difficulty: 'MEDIUM',
     mode: 'STATE_BATTLE',
     viewBox: { width: 800, height: 960 },
@@ -846,3 +1059,4 @@ export function generateStateDistrictBattleMap(
     hazards,
   };
 }
+

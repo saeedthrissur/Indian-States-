@@ -12,8 +12,8 @@ import { t } from '../data/i18n';
 import {
   getBulletSymbolGlyph,
   getDistrictSymbolGlyph,
+  getEffectiveCommanders,
   getFactionPalettes,
-  INDIAN_GENERALS,
 } from '../data/indianProfiles';
 import {
   areAlliedFactions,
@@ -131,6 +131,7 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
     }>;
     showTutorialHint: boolean;
     speedActive: boolean;
+    remainingSec: number | null;
   }>({
     dominance: [],
     abilityCharge: 0.4,
@@ -138,6 +139,7 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
     rivalCharges: [],
     showTutorialHint: initialState.map.levelNumber <= 2,
     speedActive: false,
+    remainingSec: initialState.map.timeLimitSec ?? null,
   });
 
   const [emoteMenuOpen, setEmoteMenuOpen] = useState(false);
@@ -147,8 +149,9 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
     [profile, initialState.participants]
   );
 
+  const effectiveCommanders = getEffectiveCommanders(profile, initialState.isOnlineMultiplayer);
   const general =
-    INDIAN_GENERALS.find((g) => g.id === profile.equippedGeneralId) ?? INDIAN_GENERALS[0];
+    effectiveCommanders.find((g) => g.id === profile.equippedGeneralId) ?? effectiveCommanders[0];
 
   // Register incoming live multiplayer commands if this is an online match
   useEffect(() => {
@@ -420,36 +423,45 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
           ctx.shadowBlur = 18;
           ctx.shadowOffsetY = 8;
           for (const node of state.nodes) {
-            drawPolygon(ctx, node.polygon);
-            ctx.fillStyle = '#CBD5E1';
-            ctx.fill();
+            const rings = node.extraPolygons
+              ? [node.polygon, ...node.extraPolygons]
+              : [node.polygon];
+            for (const ring of rings) {
+              drawPolygon(ctx, ring);
+              ctx.fillStyle = '#CBD5E1';
+              ctx.fill();
+            }
           }
           ctx.restore();
 
           // 3. Draw Partitioned Territory Polygons with Garrison-Based Saturation Shading
           for (const node of state.nodes) {
             const pal = palettes[node.ownerId];
-            drawPolygon(ctx, node.polygon);
+            const rings = node.extraPolygons
+              ? [node.polygon, ...node.extraPolygons]
+              : [node.polygon];
 
-            if (node.ownerId === 'neutral') {
-              ctx.fillStyle = pal.baseHex;
-            } else {
-              const strengthRatio = Math.min(1, node.troopCount / Math.max(40, node.maxNativeCap));
-              const lightenAmt = (1 - strengthRatio) * 0.42;
-              ctx.fillStyle = mixHexWithWhite(pal.baseHex, lightenAmt);
-            }
-            ctx.fill();
+            const strengthRatio = Math.min(1, node.troopCount / Math.max(40, node.maxNativeCap));
+            const lightenAmt = (1 - strengthRatio) * 0.42;
+            const fillColor =
+              node.ownerId === 'neutral' ? pal.baseHex : mixHexWithWhite(pal.baseHex, lightenAmt);
 
-            if (node.captureFlash > 0) {
-              ctx.fillStyle = `rgba(255, 255, 255, ${node.captureFlash * 0.42})`;
+            for (const ring of rings) {
+              drawPolygon(ctx, ring);
+              ctx.fillStyle = fillColor;
               ctx.fill();
-            }
 
-            // Crisp white territory borders
-            ctx.strokeStyle = '#FFFFFF';
-            ctx.lineWidth = 2.6;
-            ctx.lineJoin = 'round';
-            ctx.stroke();
+              if (node.captureFlash > 0) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${node.captureFlash * 0.42})`;
+                ctx.fill();
+              }
+
+              // Crisp white territory borders
+              ctx.strokeStyle = '#FFFFFF';
+              ctx.lineWidth = 2.2;
+              ctx.lineJoin = 'round';
+              ctx.stroke();
+            }
 
             // Clear district name pill-free label below garrison
             ctx.font = '700 11.5px "Plus Jakarta Sans", sans-serif';
@@ -952,6 +964,9 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
           rivalCharges,
           showTutorialHint: state.map.levelNumber <= 2 && state.stats.playerCaptured < 2,
           speedActive: state.speedSurgeUntil[state.localFactionId] > state.elapsedSec,
+          remainingSec: state.map.timeLimitSec
+            ? Math.max(0, Math.ceil(state.map.timeLimitSec - state.elapsedSec))
+            : null,
         });
       }
 
@@ -1146,6 +1161,21 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
             <span>{simRef.current.map.fallbackName}</span>
             <span aria-hidden="true">·</span>
             <span>{simRef.current.map.regionLabel}</span>
+            {hudState.remainingSec !== null && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span
+                  className={`font-extrabold font-mono tabular-nums px-2 py-0.5 rounded-md ${
+                    hudState.remainingSec <= 30
+                      ? 'bg-red-600 text-white'
+                      : 'bg-slate-900 text-white'
+                  }`}
+                >
+                  {String(Math.floor(hudState.remainingSec / 60)).padStart(2, '0')}:
+                  {String(hudState.remainingSec % 60).padStart(2, '0')}
+                </span>
+              </>
+            )}
           </div>
         </div>
 

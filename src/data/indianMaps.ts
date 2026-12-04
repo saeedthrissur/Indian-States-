@@ -1,140 +1,62 @@
 import { MapDefinition, Point } from '../types/game';
+import { CompactPoint, OFFICIAL_INDIA_STATES } from './indiaGeoMaps';
 
-/**
- * Refined Pan-India vector polygons sharing exact boundary vertices for crisp,
- * gap-free State.io-style borders across India (virtual space: 800 x 960).
- */
-const INDIA_STATES_POLYGONS: Record<string, { label: string; center: Point; polygon: Point[] }> = {
-  jk_ladakh: {
-    label: 'J&K & Ladakh',
-    center: { x: 315, y: 112 },
-    polygon: [
-      { x: 245, y: 65 }, { x: 325, y: 38 }, { x: 406, y: 74 }, { x: 420, y: 138 },
-      { x: 365, y: 175 }, { x: 295, y: 185 }, { x: 248, y: 145 },
-    ],
-  },
-  punjab_hp: {
-    label: 'Punjab & HP',
-    center: { x: 282, y: 222 },
-    polygon: [
-      { x: 248, y: 145 }, { x: 295, y: 185 }, { x: 365, y: 175 }, { x: 372, y: 248 },
-      { x: 312, y: 278 }, { x: 238, y: 268 }, { x: 222, y: 205 },
-    ],
-  },
-  rajasthan: {
-    label: 'Rajasthan',
-    center: { x: 218, y: 365 },
-    polygon: [
-      { x: 238, y: 268 }, { x: 312, y: 278 }, { x: 332, y: 365 }, { x: 292, y: 448 },
-      { x: 215, y: 462 }, { x: 132, y: 410 }, { x: 142, y: 328 },
-    ],
-  },
-  gujarat: {
-    label: 'Gujarat',
-    center: { x: 158, y: 512 },
-    polygon: [
-      { x: 132, y: 410 }, { x: 215, y: 462 }, { x: 262, y: 505 }, { x: 248, y: 582 },
-      { x: 186, y: 598 }, { x: 148, y: 558 }, { x: 112, y: 575 }, { x: 84, y: 515 },
-      { x: 120, y: 472 },
-    ],
-  },
-  up_uk: {
-    label: 'UP & UK',
-    center: { x: 420, y: 312 },
-    polygon: [
-      { x: 365, y: 175 }, { x: 438, y: 215 }, { x: 508, y: 302 }, { x: 486, y: 392 },
-      { x: 398, y: 405 }, { x: 332, y: 365 }, { x: 312, y: 278 }, { x: 372, y: 248 },
-    ],
-  },
-  mp_cg: {
-    label: 'MP & CG',
-    center: { x: 376, y: 472 },
-    polygon: [
-      { x: 332, y: 365 }, { x: 398, y: 405 }, { x: 486, y: 392 }, { x: 482, y: 498 },
-      { x: 418, y: 542 }, { x: 262, y: 505 }, { x: 292, y: 448 },
-    ],
-  },
-  bihar_jh: {
-    label: 'Bihar & JH',
-    center: { x: 546, y: 368 },
-    polygon: [
-      { x: 508, y: 302 }, { x: 598, y: 318 }, { x: 604, y: 416 }, { x: 538, y: 448 },
-      { x: 486, y: 392 },
-    ],
-  },
-  bengal: {
-    label: 'Bengal & Sikkim',
-    center: { x: 615, y: 454 },
-    polygon: [
-      { x: 598, y: 318 }, { x: 642, y: 330 }, { x: 668, y: 442 }, { x: 632, y: 522 },
-      { x: 572, y: 515 }, { x: 538, y: 448 }, { x: 604, y: 416 },
-    ],
-  },
-  northeast: {
+function compactToPoints(pts: CompactPoint[]): Point[] {
+  return pts.map(([x, y]) => ({ x, y }));
+}
+
+const REGION_GROUPS: Array<{
+  id: string;
+  label: string;
+  primaryState: string;
+  members: string[];
+}> = [
+  { id: 'jk_ladakh', label: 'J&K & Ladakh', primaryState: 'Ladakh', members: ['Ladakh', 'Jammu and Kashmir'] },
+  { id: 'punjab_hp', label: 'Punjab & HP', primaryState: 'Himachal Pradesh', members: ['Punjab', 'Himachal Pradesh', 'Chandigarh'] },
+  { id: 'rajasthan', label: 'Rajasthan', primaryState: 'Rajasthan', members: ['Rajasthan'] },
+  { id: 'gujarat', label: 'Gujarat', primaryState: 'Gujarat', members: ['Gujarat', 'Dadra and Nagar Haveli and Daman and Diu'] },
+  { id: 'up_uk', label: 'UP & UK', primaryState: 'Uttar Pradesh', members: ['Uttar Pradesh', 'Uttarakhand', 'Haryana', 'Delhi'] },
+  { id: 'mp_cg', label: 'MP & CG', primaryState: 'Madhya Pradesh', members: ['Madhya Pradesh', 'Chhattisgarh'] },
+  { id: 'bihar_jh', label: 'Bihar & JH', primaryState: 'Bihar', members: ['Bihar', 'Jharkhand'] },
+  { id: 'bengal', label: 'Bengal & Sikkim', primaryState: 'West Bengal', members: ['West Bengal', 'Sikkim'] },
+  {
+    id: 'northeast',
     label: 'Northeast',
-    center: { x: 712, y: 365 },
-    polygon: [
-      { x: 642, y: 330 }, { x: 738, y: 286 }, { x: 782, y: 348 }, { x: 752, y: 448 },
-      { x: 696, y: 468 }, { x: 668, y: 442 },
-    ],
+    primaryState: 'Assam',
+    members: ['Assam', 'Arunachal Pradesh', 'Nagaland', 'Manipur', 'Mizoram', 'Tripura', 'Meghalaya'],
   },
-  odisha: {
-    label: 'Odisha',
-    center: { x: 530, y: 546 },
-    polygon: [
-      { x: 486, y: 392 }, { x: 538, y: 448 }, { x: 572, y: 515 }, { x: 582, y: 588 },
-      { x: 495, y: 625 }, { x: 452, y: 572 }, { x: 482, y: 498 },
-    ],
-  },
-  maharashtra: {
-    label: 'Maharashtra',
-    center: { x: 296, y: 595 },
-    polygon: [
-      { x: 262, y: 505 }, { x: 418, y: 542 }, { x: 452, y: 572 }, { x: 405, y: 655 },
-      { x: 305, y: 668 }, { x: 222, y: 678 }, { x: 205, y: 598 }, { x: 248, y: 582 },
-    ],
-  },
-  telangana: {
-    label: 'Telangana',
-    center: { x: 412, y: 662 },
-    polygon: [
-      { x: 452, y: 572 }, { x: 495, y: 625 }, { x: 468, y: 710 }, { x: 368, y: 722 },
-      { x: 348, y: 662 }, { x: 405, y: 655 },
-    ],
-  },
-  karnataka: {
-    label: 'Karnataka & Goa',
-    center: { x: 302, y: 745 },
-    polygon: [
-      { x: 222, y: 678 }, { x: 305, y: 668 }, { x: 348, y: 662 }, { x: 368, y: 722 },
-      { x: 356, y: 805 }, { x: 282, y: 816 }, { x: 245, y: 752 },
-    ],
-  },
-  andhra: {
-    label: 'Andhra',
-    center: { x: 442, y: 765 },
-    polygon: [
-      { x: 495, y: 625 }, { x: 535, y: 678 }, { x: 465, y: 785 }, { x: 428, y: 822 },
-      { x: 356, y: 805 }, { x: 368, y: 722 }, { x: 468, y: 710 },
-    ],
-  },
-  kerala: {
-    label: 'Kerala',
-    center: { x: 298, y: 874 },
-    polygon: [
-      { x: 282, y: 816 }, { x: 332, y: 812 }, { x: 348, y: 892 }, { x: 332, y: 938 },
-      { x: 298, y: 922 }, { x: 266, y: 858 },
-    ],
-  },
-  tamilnadu: {
-    label: 'Tamil Nadu',
-    center: { x: 392, y: 876 },
-    polygon: [
-      { x: 332, y: 812 }, { x: 356, y: 805 }, { x: 428, y: 822 }, { x: 438, y: 892 },
-      { x: 382, y: 942 }, { x: 332, y: 938 }, { x: 348, y: 892 },
-    ],
-  },
-};
+  { id: 'odisha', label: 'Odisha', primaryState: 'Odisha', members: ['Odisha'] },
+  { id: 'maharashtra', label: 'Maharashtra', primaryState: 'Maharashtra', members: ['Maharashtra'] },
+  { id: 'telangana', label: 'Telangana', primaryState: 'Telangana', members: ['Telangana'] },
+  { id: 'karnataka', label: 'Karnataka & Goa', primaryState: 'Karnataka', members: ['Karnataka', 'Goa'] },
+  { id: 'andhra', label: 'Andhra', primaryState: 'Andhra Pradesh', members: ['Andhra Pradesh'] },
+  { id: 'kerala', label: 'Kerala', primaryState: 'Kerala', members: ['Kerala', 'Lakshadweep'] },
+  { id: 'tamilnadu', label: 'Tamil Nadu', primaryState: 'Tamil Nadu', members: ['Tamil Nadu', 'Puducherry', 'Andaman and Nicobar Islands'] },
+];
+
+const INDIA_STATES_POLYGONS: Record<
+  string,
+  { label: string; center: Point; polygon: Point[]; extraPolygons: Point[][] }
+> = Object.fromEntries(
+  REGION_GROUPS.map((grp) => {
+    const memberGeos = OFFICIAL_INDIA_STATES.filter((s) => grp.members.includes(s.stateName));
+    const primary =
+      memberGeos.find((s) => s.stateName === grp.primaryState) ??
+      memberGeos[0];
+    const polygon = primary ? compactToPoints(primary.polygons[0]) : [];
+    const extraPolygons: Point[][] = [];
+    for (const g of memberGeos) {
+      g.polygons.forEach((ring, idx) => {
+        if (g === primary && idx === 0) return;
+        extraPolygons.push(compactToPoints(ring));
+      });
+    }
+    const center: Point = primary
+      ? { x: primary.center[0], y: primary.center[1] }
+      : { x: 400, y: 480 };
+    return [grp.id, { label: grp.label, center, polygon, extraPolygons }];
+  })
+);
 
 export const PAN_INDIA_HUB_POLYGONS = Object.entries(INDIA_STATES_POLYGONS).map(([id, data]) => ({
   id,
@@ -831,6 +753,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
         ownerId,
         center: state.center,
         polygon: state.polygon,
+        extraPolygons: state.extraPolygons.length > 0 ? state.extraPolygons : undefined,
         initialTroops,
         structureType,
       };
@@ -896,6 +819,7 @@ export const PVP_ARENA_MAP: MapDefinition = {
       ownerId,
       center: state.center,
       polygon: state.polygon,
+      extraPolygons: state.extraPolygons.length > 0 ? state.extraPolygons : undefined,
       initialTroops,
       structureType,
     };

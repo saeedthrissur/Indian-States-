@@ -7,8 +7,10 @@ import {
   Flame,
   Globe,
   MapPin,
+  MessageSquare,
   Settings,
   Shield,
+  ShoppingBag,
   Sparkles,
   Star,
   Swords,
@@ -19,6 +21,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { BattleCanvas } from './components/BattleCanvas';
+import { CommunityModalTab, CommunityPanels } from './components/CommunityPanels';
 import { CustomizationStudio } from './components/CustomizationStudio';
 import { IndiaHubMap } from './components/IndiaHubMap';
 import { MetaModalTab, MetaPanels } from './components/MetaPanels';
@@ -57,19 +60,24 @@ import {
   getDistrictSymbolGlyph,
   PLAYER_COLOR_PALETTES,
 } from './data/indianProfiles';
+import { computeRankTier, DEFAULT_SOCIAL_POSTS, DEFAULT_STARTER_FRIENDS } from './data/socialMeta';
 import { BattleSimulationState, createBattleState } from './engine/gameEngine';
 import { indianAudio } from './engine/indianAudio';
 import { MatchStartedEvent, multiplayerClient } from './services/multiplayerClient';
 import {
   ActiveBoosterSelection,
   AppView,
+  ClanInfo,
   FactionId,
+  FriendRecord,
   FriendRoomState,
   MapDefinition,
+  MatchDurationMode,
   MatchFormat,
   MatchParticipant,
   PlayerColorKey,
   PlayerProfile,
+  SocialPost,
 } from './types/game';
 
 const STORAGE_KEY = 'rajya_io_profile_v1';
@@ -101,6 +109,35 @@ function loadSavedProfile(): { profile: PlayerProfile; isFirstTime: boolean } {
           : [],
         totalIndiaWins:
           typeof parsed.totalIndiaWins === 'number' ? parsed.totalIndiaWins : 0,
+        silverCoins:
+          typeof parsed.silverCoins === 'number' ? parsed.silverCoins : base.silverCoins,
+        upgradeTokens:
+          typeof parsed.upgradeTokens === 'number' ? parsed.upgradeTokens : base.upgradeTokens,
+        gems: typeof parsed.gems === 'number' ? parsed.gems : base.gems,
+        seasonId: typeof parsed.seasonId === 'number' ? parsed.seasonId : 1,
+        seasonPoints: typeof parsed.seasonPoints === 'number' ? parsed.seasonPoints : 0,
+        rankTier: parsed.rankTier ?? 'BRONZE_1',
+        ownedCosmeticIds: Array.isArray(parsed.ownedCosmeticIds) ? parsed.ownedCosmeticIds : [],
+        extraWheelTickets:
+          typeof parsed.extraWheelTickets === 'number' ? parsed.extraWheelTickets : 1,
+        lastWheelSpinDate: parsed.lastWheelSpinDate ?? '',
+        clanId: parsed.clanId ?? null,
+        customClans: Array.isArray(parsed.customClans) ? parsed.customClans : [],
+        friends:
+          Array.isArray(parsed.friends) && parsed.friends.length > 0
+            ? parsed.friends
+            : DEFAULT_STARTER_FRIENDS,
+        socialPosts:
+          Array.isArray(parsed.socialPosts) && parsed.socialPosts.length > 0
+            ? parsed.socialPosts
+            : DEFAULT_SOCIAL_POSTS,
+        customCommanders: Array.isArray(parsed.customCommanders) ? parsed.customCommanders : [],
+        customCommanderNames:
+          parsed.customCommanderNames && typeof parsed.customCommanderNames === 'object'
+            ? parsed.customCommanderNames
+            : {},
+        customFestivals: Array.isArray(parsed.customFestivals) ? parsed.customFestivals : [],
+        activeCustomFestivalId: parsed.activeCustomFestivalId ?? null,
         customDistrictEmoji: parsed.customDistrictEmoji ?? '',
         customBulletEmoji: parsed.customBulletEmoji ?? '',
       };
@@ -176,6 +213,8 @@ export default function App() {
     Math.min(CAMPAIGN_MAPS.length, initialData.current.profile.levelUnlocked)
   );
   const [matchFormat, setMatchFormat] = useState<MatchFormat>('ARENA_4P');
+  const [matchDurationMode, setMatchDurationMode] =
+    useState<MatchDurationMode>('STATE_CONQUEST');
   const [targetBattleState, setTargetBattleState] = useState<string>(() => {
     const p = initialData.current.profile;
     if (p.contestedStates.length > 0) return p.contestedStates[0];
@@ -186,6 +225,7 @@ export default function App() {
   });
   const [counterAttackBanner, setCounterAttackBanner] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<MetaModalTab>(null);
+  const [communityTab, setCommunityTab] = useState<CommunityModalTab>(null);
   const [friendLobbyOpen, setFriendLobbyOpen] = useState(false);
 
   // Pre-match boosters
@@ -205,6 +245,8 @@ export default function App() {
     eliminated: number;
     durationSec: number;
     coinsEarned: number;
+    silverEarned?: number;
+    techEarned?: number;
     starsEarned: number;
     hasNextLevel: boolean;
     subtitle?: string;
@@ -392,10 +434,11 @@ export default function App() {
     multiplayerClient.connect(profile);
   }, [handleServerMatchStarted, profile]);
 
-  // Launch Selected / Target State District Battle (100% offline-instant, respects chosen MatchFormat)
+  // Launch Selected / Target State District Battle (100% offline-instant, respects chosen MatchFormat & DurationMode)
   const handlePlayStateBattle = (
     overrideStateName?: string,
-    overrideFormat: MatchFormat = matchFormat
+    overrideFormat: MatchFormat = matchFormat,
+    overrideDuration: MatchDurationMode = matchDurationMode
   ) => {
     const stName = overrideStateName ?? targetBattleState ?? profile.stateName;
     const stRec = getStateRecord(stName);
@@ -404,7 +447,12 @@ export default function App() {
         ? profile.districtName
         : stRec.capital ?? stRec.districts[0];
 
-    const map = generateStateDistrictBattleMap(stRec.stateName, startDist, overrideFormat);
+    const map = generateStateDistrictBattleMap(
+      stRec.stateName,
+      startDist,
+      overrideFormat,
+      overrideDuration
+    );
     const rivalFactions = Array.from(
       new Set(
         map.nodes
@@ -418,9 +466,105 @@ export default function App() {
       rivalFactions,
       [profile.displayName],
       profile,
-      overrideFormat
+      overrideFormat,
+      stRec.stateName
     );
     const selfParticipant = buildSelfParticipant(profile, 'player');
+    launchBattleWithMap(map, [selfParticipant, ...rivals], 'player', false);
+  };
+
+  // Launch 2v2 Clan War where ally automatically matches Clan Symbol + Color
+  const handleLaunchClanWar = (clan: ClanInfo) => {
+    setCommunityTab(null);
+    const stRec = getStateRecord(targetBattleState ?? profile.stateName);
+    const startDist =
+      stRec.stateName === profile.stateName
+        ? profile.districtName
+        : stRec.capital ?? stRec.districts[0];
+    const map = generateStateDistrictBattleMap(
+      stRec.stateName,
+      startDist,
+      'TEAM_2V2',
+      matchDurationMode
+    );
+    const selfParticipant = buildSelfParticipant(profile, 'player');
+    selfParticipant.districtSymbol = clan.symbol;
+    selfParticipant.colorKey = clan.colorKey;
+    selfParticipant.avatarBg = PLAYER_COLOR_PALETTES[clan.colorKey].baseHex;
+    selfParticipant.bulletColorHex = PLAYER_COLOR_PALETTES[clan.colorKey].darkHex;
+
+    const rivals = generateRegionalOpponents(
+      stRec.regionId,
+      profile.mmr,
+      ['rival_1', 'rival_2', 'rival_3'],
+      [profile.displayName],
+      {
+        playerColorKey: clan.colorKey,
+        districtSymbol: clan.symbol,
+        customDistrictEmoji: clan.customEmoji,
+      },
+      'TEAM_2V2',
+      stRec.stateName
+    );
+    // Name our Clan War ally from clan members if available
+    const clanMateName = clan.memberNames.find((m) => m !== profile.displayName);
+    if (clanMateName && rivals[0]) {
+      rivals[0].displayName = clanMateName;
+      rivals[0].avatarInitials = computeInitials(clanMateName);
+    }
+    launchBattleWithMap(map, [selfParticipant, ...rivals], 'player', false);
+  };
+
+  // Launch Direct Friend Rematch on selected State & Format
+  const handleLaunchFriendRematch = (
+    friend: FriendRecord,
+    stateName: string,
+    format: MatchFormat
+  ) => {
+    setCommunityTab(null);
+    const stRec = getStateRecord(stateName);
+    const startDist =
+      stRec.stateName === profile.stateName
+        ? profile.districtName
+        : stRec.capital ?? stRec.districts[0];
+    const map = generateStateDistrictBattleMap(
+      stRec.stateName,
+      startDist,
+      format,
+      matchDurationMode
+    );
+    const selfParticipant = buildSelfParticipant(profile, 'player');
+    const rivalSlots = getFactionsForFormat(format);
+    const rivals = generateRegionalOpponents(
+      stRec.regionId,
+      profile.mmr,
+      rivalSlots,
+      [profile.displayName, friend.displayName],
+      profile,
+      format,
+      stRec.stateName
+    );
+    if (rivals.length > 0) {
+      const targetIdx = format === 'TEAM_2V2' && rivals.length > 1 ? 1 : 0;
+      const friendHex = PLAYER_COLOR_PALETTES[friend.colorKey]?.baseHex ?? '#DC2626';
+      const friendDark = PLAYER_COLOR_PALETTES[friend.colorKey]?.darkHex ?? '#991B1B';
+      rivals[targetIdx] = {
+        ...rivals[targetIdx],
+        displayName: friend.displayName,
+        stateName: friend.stateName,
+        districtName: friend.districtName,
+        regionId: friend.regionId,
+        avatarInitials: computeInitials(friend.displayName),
+        avatarBg: friendHex,
+        colorKey: friend.colorKey,
+        districtSymbol: friend.districtSymbol,
+        customDistrictEmoji: friend.customDistrictEmoji,
+        bulletSymbol: friend.bulletSymbol,
+        bulletColorHex: friendDark,
+        mmr: friend.mmr,
+        stars: friend.stars,
+      };
+    }
     launchBattleWithMap(map, [selfParticipant, ...rivals], 'player', false);
   };
 
@@ -469,7 +613,12 @@ export default function App() {
       const stRec = getStateRecord(config.stateName);
       const effectiveMap =
         config.mode === 'STATE_BATTLE'
-          ? generateStateDistrictBattleMap(stRec.stateName, config.districtName, fmt)
+          ? generateStateDistrictBattleMap(
+              stRec.stateName,
+              config.districtName,
+              fmt,
+              matchDurationMode
+            )
           : config.baseMap;
 
       const selfParticipant = buildSelfParticipant(profile, 'player');
@@ -488,13 +637,19 @@ export default function App() {
         rivalSlots,
         [profile.displayName],
         profile,
-        fmt
+        fmt,
+        stRec.stateName
       );
       const fullParticipants = [selfParticipant, ...fallbackRivals];
       pendingLobbyLaunchRef.current = {
         map: effectiveMap,
         participants: fullParticipants,
       };
+
+      if (matchDurationMode === 'INSTANT_PLAY') {
+        launchBattleWithMap(effectiveMap, fullParticipants, 'player', false);
+        return;
+      }
 
       setLobbyPlaceLabel(localizePlaceLabel(config.districtName, stRec.stateName, profile.language));
       setMatchingParticipants([selfParticipant]);
@@ -596,6 +751,9 @@ export default function App() {
       const map = battleState.map;
       const festiveMult = profile.activeFestival !== 'NONE' ? 1.5 : 1.0;
       const baseCoins = res.won ? Math.round(map.rewardCoins * festiveMult) : 45;
+      const silverEarned = res.won ? 90 : 35;
+      const techEarned = res.won ? 6 : 2;
+      const seasonEarned = res.won ? 110 : 25;
       const starsDelta = res.won
         ? map.mode === 'PVP_ARENA'
           ? 18
@@ -615,53 +773,65 @@ export default function App() {
 
       if (map.mode === 'STATE_BATTLE' && map.stateName) {
         const wonState = map.stateName;
+        const locWon = localizeStateName(wonState, profile.language);
+
         if (res.won) {
-          const updatedConquered = profile.conqueredStates.includes(wonState)
-            ? profile.conqueredStates
-            : [...profile.conqueredStates, wonState];
-          let updatedContested = profile.contestedStates.filter((s) => s !== wonState);
+          const isSeasonIndia = matchDurationMode === 'SEASON_INDIA';
 
-          // Living All-India Challenge: rivals can counter-attack a distant conquered border state!
-          if (
-            updatedConquered.length >= 2 &&
-            updatedConquered.length < ALL_INDIAN_STATES_AND_UTS.length &&
-            Math.random() < 0.45
-          ) {
-            const candidates = updatedConquered.filter(
-              (s) => s !== wonState && !updatedContested.includes(s)
-            );
-            if (candidates.length > 0) {
-              newlyReclaimedState = candidates[Math.floor(Math.random() * candidates.length)];
-              updatedContested = [...updatedContested, newlyReclaimedState];
-              setCounterAttackBanner(newlyReclaimedState);
-            } else {
-              setCounterAttackBanner(null);
-            }
-          } else {
-            setCounterAttackBanner(null);
-          }
-
-          if (
-            updatedConquered.length >= ALL_INDIAN_STATES_AND_UTS.length &&
-            updatedContested.length === 0
-          ) {
-            indiaCompletionBonus = 1200;
-            resultSubtitle = t(profile.language, 'fullIndiaVictory');
+          if (!isSeasonIndia) {
+            // Quick State / 5-Min Blitz / Instant Play finish cleanly upon conquering this chosen State!
+            resultSubtitle = map.timeLimitSec
+              ? `${locWon} · 5-Min Blitz Victory!`
+              : `${locWon} Conquered!`;
             nextBtnLabel = t(profile.language, 'playAgain');
             nextTarget = wonState;
           } else {
-            nextTarget = getNextNeighborState(wonState, updatedConquered, updatedContested);
-            const locWon = localizeStateName(wonState, profile.language);
-            const locNext = localizeStateName(nextTarget, profile.language);
-            if (updatedContested.length > 0 && nextTarget === updatedContested[0]) {
-              resultSubtitle = `${locWon} · ${t(profile.language, 'counterAttackAlert')}: ${locNext}`;
-              nextBtnLabel = `${t(profile.language, 'reclaimState')}: ${locNext}`;
+            const updatedConquered = profile.conqueredStates.includes(wonState)
+              ? profile.conqueredStates
+              : [...profile.conqueredStates, wonState];
+            let updatedContested = profile.contestedStates.filter((s) => s !== wonState);
+
+            // Living All-India Challenge in Season mode: rivals can counter-attack a conquered border state!
+            if (
+              updatedConquered.length >= 2 &&
+              updatedConquered.length < ALL_INDIAN_STATES_AND_UTS.length &&
+              Math.random() < 0.45
+            ) {
+              const candidates = updatedConquered.filter(
+                (s) => s !== wonState && !updatedContested.includes(s)
+              );
+              if (candidates.length > 0) {
+                newlyReclaimedState = candidates[Math.floor(Math.random() * candidates.length)];
+                updatedContested = [...updatedContested, newlyReclaimedState];
+                setCounterAttackBanner(newlyReclaimedState);
+              } else {
+                setCounterAttackBanner(null);
+              }
             } else {
-              resultSubtitle = `${locWon} (${updatedConquered.length}/36) → ${locNext}`;
-              nextBtnLabel = `${t(profile.language, 'nextNeighborState')}: ${locNext}`;
+              setCounterAttackBanner(null);
             }
+
+            if (
+              updatedConquered.length >= ALL_INDIAN_STATES_AND_UTS.length &&
+              updatedContested.length === 0
+            ) {
+              indiaCompletionBonus = 1200;
+              resultSubtitle = t(profile.language, 'fullIndiaVictory');
+              nextBtnLabel = t(profile.language, 'playAgain');
+              nextTarget = wonState;
+            } else {
+              nextTarget = getNextNeighborState(wonState, updatedConquered, updatedContested);
+              const locNext = localizeStateName(nextTarget, profile.language);
+              if (updatedContested.length > 0 && nextTarget === updatedContested[0]) {
+                resultSubtitle = `${locWon} · ${t(profile.language, 'counterAttackAlert')}: ${locNext}`;
+                nextBtnLabel = `${t(profile.language, 'reclaimState')}: ${locNext}`;
+              } else {
+                resultSubtitle = `${locWon} (${updatedConquered.length}/36) → ${locNext}`;
+                nextBtnLabel = `${t(profile.language, 'nextNeighborState')}: ${locNext}`;
+              }
+            }
+            setTargetBattleState(nextTarget);
           }
-          setTargetBattleState(nextTarget);
         } else {
           nextTarget = wonState;
           nextBtnLabel = t(profile.language, 'playAgain');
@@ -671,6 +841,8 @@ export default function App() {
       setBattleResult({
         ...res,
         coinsEarned: baseCoins + indiaCompletionBonus,
+        silverEarned,
+        techEarned,
         starsEarned: starsDelta + (indiaCompletionBonus > 0 ? 150 : 0),
         hasNextLevel: isCampaignNext,
         subtitle: resultSubtitle,
@@ -706,6 +878,25 @@ export default function App() {
           }
         }
 
+        const nextSeasonPts = (prev.seasonPoints ?? 0) + seasonEarned;
+        const nextTier = computeRankTier(
+          nextSeasonPts,
+          nextConquered.length,
+          nextContested.length
+        );
+
+        const nextCustomClans = prev.clanId
+          ? (prev.customClans ?? []).map((c) =>
+              c.id === prev.clanId
+                ? {
+                    ...c,
+                    trophies: c.trophies + (res.won ? 45 : 10),
+                    wins: c.wins + (res.won ? 1 : 0),
+                  }
+                : c
+            )
+          : prev.customClans ?? [];
+
         const updatedQuests = prev.quests.map((q) => {
           if (q.id === 'q_win' && res.won) return { ...q, currentCount: q.currentCount + 1 };
           if (q.id === 'q_capture') return { ...q, currentCount: q.currentCount + res.captured };
@@ -721,7 +912,12 @@ export default function App() {
           conqueredStates: nextConquered,
           contestedStates: nextContested,
           totalIndiaWins: nextIndiaWins,
+          seasonPoints: nextSeasonPts,
+          rankTier: nextTier.id,
+          customClans: nextCustomClans,
           coins: prev.coins + baseCoins + indiaCompletionBonus,
+          silverCoins: (prev.silverCoins ?? 0) + silverEarned,
+          upgradeTokens: (prev.upgradeTokens ?? 0) + techEarned,
           stars: Math.max(0, prev.stars + starsDelta + (indiaCompletionBonus > 0 ? 150 : 0)),
           mmr: Math.max(800, prev.mmr + (res.won ? 24 : -10)),
           festivePoints: prev.festivePoints + (res.won ? 35 : 12),
@@ -739,7 +935,7 @@ export default function App() {
         setSelectedLevel(map.levelNumber + 1);
       }
     },
-    [battleState, profile]
+    [battleState, matchDurationMode, profile]
   );
 
   const toggleBooster = (key: keyof ActiveBoosterSelection, cost: number) => {
@@ -762,6 +958,11 @@ export default function App() {
   ).length;
   const activeFestivalMeta =
     FESTIVE_EVENTS_META.find((f) => f.id === profile.activeFestival) ?? FESTIVE_EVENTS_META[0];
+  const activeCustomFestival = profile.activeCustomFestivalId
+    ? (profile.customFestivals ?? []).find((cf) => cf.id === profile.activeCustomFestivalId) ?? null
+    : null;
+  const activeFestivalGlyph = activeCustomFestival?.glyph ?? activeFestivalMeta.glyph;
+  const activeFestivalLabel = activeCustomFestival?.name ?? t(lang, activeFestivalMeta.nameKey);
   const districtGlyph = getDistrictSymbolGlyph(
     profile.districtSymbol,
     profile.customDistrictEmoji
@@ -785,6 +986,21 @@ export default function App() {
     profile.stateName,
     profile.conqueredStates,
     profile.contestedStates
+  );
+  const currentRankTier = computeRankTier(
+    profile.seasonPoints ?? 0,
+    profile.conqueredStates.length,
+    profile.contestedStates.length
+  );
+  const durationLabel = t(
+    lang,
+    matchDurationMode === 'BLITZ_5M'
+      ? 'matchBlitz5m'
+      : matchDurationMode === 'INSTANT_PLAY'
+        ? 'matchInstant'
+        : matchDurationMode === 'SEASON_INDIA'
+          ? 'matchSeasonIndia'
+          : 'matchQuickState'
   );
 
   // =========================================================================
@@ -930,6 +1146,58 @@ export default function App() {
           <BattleResultModal
             profile={profile}
             result={battleResult}
+            participants={battleState.participants}
+            friendNames={(profile.friends ?? []).map((f) => f.displayName)}
+            onAddFriend={(rv) => {
+              setProfile((prev) => {
+                const existing = prev.friends ?? [];
+                if (existing.some((f) => f.displayName === rv.displayName)) return prev;
+                const newFriend: FriendRecord = {
+                  id: `fr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+                  displayName: rv.displayName,
+                  stateName: rv.stateName,
+                  districtName: rv.districtName,
+                  regionId: rv.regionId,
+                  districtSymbol: rv.districtSymbol,
+                  customDistrictEmoji: rv.customDistrictEmoji,
+                  colorKey: rv.colorKey,
+                  bulletSymbol: rv.bulletSymbol,
+                  mmr: rv.mmr,
+                  stars: rv.stars,
+                  unreadCount: 1,
+                  messages: [
+                    {
+                      id: `m_add_${Date.now()}`,
+                      sender: 'FRIEND',
+                      text: `Great battle in ${localizeStateName(battleState.map.stateName ?? rv.stateName, prev.language)}! Let us play again soon.`,
+                      timestamp: Date.now(),
+                    },
+                  ],
+                };
+                return { ...prev, friends: [newFriend, ...existing] };
+              });
+            }}
+            onShareToWall={() => {
+              const post: SocialPost = {
+                id: `post_win_${Date.now().toString(36)}`,
+                authorName: profile.displayName || 'Commander',
+                authorPlace: localizePlaceLabel(profile.districtName, profile.stateName, lang),
+                authorSymbolGlyph: districtGlyph,
+                authorColorHex: PLAYER_COLOR_PALETTES[profile.playerColorKey].baseHex,
+                badgeLabel: currentRankTier.label,
+                content: battleResult.won
+                  ? `Won in ${battleState.map.fallbackName} (${battleResult.captured} districts captured in ${battleResult.durationSec}s)!`
+                  : `Fought hard in ${battleState.map.fallbackName} (${battleResult.captured} districts captured)! Ready for rematch!`,
+                likes: 1,
+                likedBySelf: true,
+                giftReceivedCount: 0,
+                createdAt: Date.now(),
+              };
+              setProfile((prev) => ({
+                ...prev,
+                socialPosts: [post, ...(prev.socialPosts ?? [])].slice(0, 30),
+              }));
+            }}
             bonusClaimed={bonusClaimed}
             onClaimBonus={() => {
               if (bonusClaimed) return;
@@ -968,7 +1236,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#EEF1F5] flex flex-col">
       {/* Clean 3-Zone Top Bar */}
-      <header className="bg-white border-b border-slate-200 px-4 sm:px-8 h-16 flex items-center justify-between gap-8 shrink-0">
+      <header className="bg-white border-b border-slate-200 px-4 sm:px-8 h-16 flex items-center justify-between gap-6 shrink-0">
         {/* Zone 1: Brand */}
         <div className="text-xl font-extrabold font-display tracking-tight text-slate-900 whitespace-nowrap shrink-0">
           {t(lang, 'appTitle')}
@@ -989,31 +1257,42 @@ export default function App() {
             {t(lang, 'squad')}
           </button>
           <button
-            onClick={() => setActiveModal('FESTIVE')}
+            onClick={() => setCommunityTab('CLANS')}
             className="hover:text-slate-900 transition whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {t(lang, 'festiveEvents')}
+            {t(lang, 'clans')}
           </button>
           <button
-            onClick={() => setActiveModal('QUESTS')}
+            onClick={() => setCommunityTab('LEADERBOARD')}
             className="hover:text-slate-900 transition whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {t(lang, 'quests')}
-            {claimableQuestCount > 0 ? ` (${claimableQuestCount})` : ''}
+            {t(lang, 'leaderboard')}
+          </button>
+          <button
+            onClick={() => setCommunityTab('MARKET')}
+            className="hover:text-slate-900 transition whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {t(lang, 'marketplace')}
           </button>
         </nav>
 
-        {/* Zone 3: Resources & Settings Trigger */}
-        <div className="flex items-center gap-4 shrink-0">
-          <div className="flex items-center gap-3 text-sm font-bold tabular-nums text-slate-800">
-            <span className="flex items-center gap-1">
+        {/* Zone 3: Resources, Rank & Settings Trigger */}
+        <div className="flex items-center gap-3.5 shrink-0">
+          <div className="flex items-center gap-2.5 text-sm font-bold tabular-nums text-slate-800">
+            <span className="flex items-center gap-1" title={t(lang, 'goldCoins')}>
               <Coins className="w-4 h-4 text-amber-500" />
               {profile.coins}
             </span>
+            <span className="hidden sm:inline text-slate-300" aria-hidden="true">·</span>
+            <span className="hidden sm:inline text-slate-600" title={t(lang, 'silverCoins')}>
+              {profile.silverCoins ?? 0} Ag
+            </span>
             <span className="text-slate-300" aria-hidden="true">·</span>
-            <span className="flex items-center gap-1">
-              <Star className="w-4 h-4 fill-blue-500 text-blue-500" />
-              {profile.stars}
+            <span
+              className="text-xs font-extrabold text-slate-700 whitespace-nowrap"
+              title="Season Rank Tier"
+            >
+              {currentRankTier.glyph} {currentRankTier.label}
             </span>
           </div>
           <button
@@ -1066,8 +1345,8 @@ export default function App() {
                 onClick={() => setActiveModal('FESTIVE')}
                 className="px-3.5 py-2 rounded-xl bg-orange-50 border border-orange-200 text-orange-700 text-xs font-bold flex items-center gap-1.5 hover:bg-orange-100 transition whitespace-nowrap cursor-pointer"
               >
-                <span aria-hidden="true">{activeFestivalMeta.glyph}</span>
-                <span>{t(lang, activeFestivalMeta.nameKey)}</span>
+                <span aria-hidden="true">{activeFestivalGlyph}</span>
+                <span>{activeFestivalLabel}</span>
               </button>
             </div>
           </div>
@@ -1077,6 +1356,7 @@ export default function App() {
               profile={profile}
               selectedLevel={selectedLevel}
               onSelectLevel={setSelectedLevel}
+              onSelectState={(st) => setTargetBattleState(st)}
               targetStateName={targetBattleState}
             />
           </div>
@@ -1201,9 +1481,55 @@ export default function App() {
             )}
           </div>
 
-          {/* Primary Play Card + Match Format + Pre-Match Boosters */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5">
-            {/* Match Mode Strip */}
+          {/* Primary Play Card + Target State + Duration Mode + Match Format */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+            {/* Target Battle State Selector */}
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-slate-600 whitespace-nowrap">
+                {t(lang, 'chooseState')}:
+              </label>
+              <select
+                value={targetBattleState}
+                onChange={(e) => setTargetBattleState(e.target.value)}
+                className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-500"
+              >
+                {ALL_INDIAN_STATES_AND_UTS.map((s) => (
+                  <option key={s.stateName} value={s.stateName}>
+                    {localizeStateName(s.stateName, lang)} ({s.districts.length})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Game Length / Season Mode Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: 'STATE_CONQUEST' as MatchDurationMode, key: 'matchQuickState' },
+                  { id: 'BLITZ_5M' as MatchDurationMode, key: 'matchBlitz5m' },
+                  { id: 'INSTANT_PLAY' as MatchDurationMode, key: 'matchInstant' },
+                  { id: 'SEASON_INDIA' as MatchDurationMode, key: 'matchSeasonIndia' },
+                ]
+              ).map((dm) => {
+                const active = matchDurationMode === dm.id;
+                return (
+                  <button
+                    key={dm.id}
+                    type="button"
+                    onClick={() => setMatchDurationMode(dm.id)}
+                    className={`py-1.5 px-1.5 rounded-lg text-[11px] font-bold border transition truncate cursor-pointer ${
+                      active
+                        ? 'bg-orange-600 text-white border-orange-600'
+                        : 'bg-orange-50/50 text-orange-900 border-orange-200 hover:bg-orange-100/70'
+                    }`}
+                  >
+                    {t(lang, dm.key)}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Match Format Strip (Solo / 1v1 / 4P / 2v2) */}
             <div className="grid grid-cols-4 gap-1.5">
               {(
                 [
@@ -1278,9 +1604,17 @@ export default function App() {
                 <span>Conquer {localizedTargetState}</span>
               </span>
               <span className="text-[11px] font-semibold text-emerald-100 mt-0.5">
-                {targetBattleState === profile.stateName
-                  ? `${localizedOrigin} · ${t(lang, matchFormat === 'SOLO' ? 'matchModeSolo' : matchFormat === 'DUEL_1V1' ? 'matchModeDuel' : matchFormat === 'TEAM_2V2' ? 'matchMode2v2' : 'matchMode4P')}`
-                  : `${t(lang, 'nextNeighborState')} · ${t(lang, 'offlineReady')}`}
+                {durationLabel} ·{' '}
+                {t(
+                  lang,
+                  matchFormat === 'SOLO'
+                    ? 'matchModeSolo'
+                    : matchFormat === 'DUEL_1V1'
+                      ? 'matchModeDuel'
+                      : matchFormat === 'TEAM_2V2'
+                        ? 'matchMode2v2'
+                        : 'matchMode4P'
+                )}
               </span>
             </button>
 
@@ -1295,7 +1629,7 @@ export default function App() {
               </span>
             </button>
 
-            {/* Match Lobby (10s-60s Staggered Lobby) & Play with Friends Row */}
+            {/* Match Lobby (Staggered Lobby) & Play with Friends Row */}
             <div className="grid grid-cols-2 gap-3 pt-0.5">
               <button
                 onClick={() =>
@@ -1331,42 +1665,86 @@ export default function App() {
             </div>
           </div>
 
-          {/* Inclusive Festive Event Spotlight */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-4">
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
-                <Sparkles className="w-4 h-4 text-orange-500 shrink-0" />
-                <span className="truncate">{t(lang, activeFestivalMeta.nameKey)}</span>
-              </div>
-              <p className="text-xs text-slate-500 mt-1">
-                {profile.festivePoints} / 200 Utsav pts · {t(lang, 'offlineReady')}
-              </p>
-            </div>
+          {/* Community & Rewards Quick Grid (Wheel, Friends, Social Wall, Quests) */}
+          <div className="grid grid-cols-2 gap-2.5">
             <button
-              onClick={() => handleStartRegionalArena(FESTIVE_EVENT_MAP)}
-              className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 transition whitespace-nowrap shrink-0 cursor-pointer"
+              type="button"
+              onClick={() => setCommunityTab('WHEEL')}
+              className="p-3 rounded-2xl bg-white border border-slate-200 hover:border-amber-400 hover:bg-amber-50/40 flex items-center gap-2.5 text-left transition cursor-pointer"
             >
-              {t(lang, 'festivalPlay')}
+              <Sparkles className="w-5 h-5 text-amber-500 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-slate-900 truncate">
+                  {t(lang, 'luckyWheel')}
+                </div>
+                <div className="text-[11px] text-slate-500 truncate">Daily Spin & Tickets</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCommunityTab('FRIENDS')}
+              className="p-3 rounded-2xl bg-white border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 flex items-center gap-2.5 text-left transition cursor-pointer"
+            >
+              <MessageSquare className="w-5 h-5 text-blue-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-slate-900 truncate">
+                  {t(lang, 'friendsChat')}
+                </div>
+                <div className="text-[11px] text-slate-500 truncate">
+                  {(profile.friends ?? []).length} Friends · Gifts
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCommunityTab('SOCIAL')}
+              className="p-3 rounded-2xl bg-white border border-slate-200 hover:border-orange-400 hover:bg-orange-50/40 flex items-center gap-2.5 text-left transition cursor-pointer"
+            >
+              <Flame className="w-5 h-5 text-orange-500 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-slate-900 truncate">
+                  {t(lang, 'socialWall')}
+                </div>
+                <div className="text-[11px] text-slate-500 truncate">Posts & Likes</div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveModal('QUESTS')}
+              className="p-3 rounded-2xl bg-white border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 flex items-center gap-2.5 text-left transition cursor-pointer"
+            >
+              <ClipboardList className="w-5 h-5 text-emerald-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="text-xs font-extrabold text-slate-900 truncate">
+                  {t(lang, 'quests')}
+                  {claimableQuestCount > 0 ? ` (${claimableQuestCount})` : ''}
+                </div>
+                <div className="text-[11px] text-slate-500 truncate">Season Rewards</div>
+              </div>
             </button>
           </div>
         </aside>
       </main>
 
       {/* Mobile Bottom Navigation Bar */}
-      <nav className="md:hidden sticky bottom-0 bg-white border-t border-slate-200 px-2 py-2 grid grid-cols-4 gap-1">
+      <nav className="md:hidden sticky bottom-0 bg-white border-t border-slate-200 px-2 py-2 grid grid-cols-5 gap-1">
         {[
-          { tab: 'UPGRADES' as MetaModalTab, label: t(lang, 'upgrades'), Icon: ArrowUpCircle },
-          { tab: 'SQUAD' as MetaModalTab, label: t(lang, 'squad'), Icon: Shield },
-          { tab: 'FESTIVE' as MetaModalTab, label: t(lang, 'festiveEvents'), Icon: Flame },
-          { tab: 'QUESTS' as MetaModalTab, label: t(lang, 'quests'), Icon: ClipboardList },
-        ].map(({ tab, label, Icon }) => (
+          { label: t(lang, 'upgrades'), Icon: ArrowUpCircle, onClick: () => setActiveModal('UPGRADES') },
+          { label: t(lang, 'clans'), Icon: Shield, onClick: () => setCommunityTab('CLANS') },
+          { label: t(lang, 'luckyWheel'), Icon: Sparkles, onClick: () => setCommunityTab('WHEEL') },
+          { label: t(lang, 'friendsChat'), Icon: MessageSquare, onClick: () => setCommunityTab('FRIENDS') },
+          { label: t(lang, 'marketplace'), Icon: ShoppingBag, onClick: () => setCommunityTab('MARKET') },
+        ].map(({ label, Icon, onClick }) => (
           <button
-            key={tab}
-            onClick={() => setActiveModal(tab)}
+            key={label}
+            onClick={onClick}
             className="py-1.5 rounded-xl flex flex-col items-center justify-center gap-0.5 text-slate-600 hover:bg-slate-50"
           >
             <Icon className="w-5 h-5" />
-            <span className="text-[11px] font-bold truncate max-w-full">{label}</span>
+            <span className="text-[10px] font-bold truncate max-w-full">{label}</span>
           </button>
         ))}
       </nav>
@@ -1378,6 +1756,16 @@ export default function App() {
         onClose={() => setActiveModal(null)}
         onUpdateProfile={(updater) => setProfile(updater)}
         onPlayFestiveArena={() => handleStartRegionalArena(FESTIVE_EVENT_MAP)}
+      />
+
+      <CommunityPanels
+        activeTab={communityTab}
+        profile={profile}
+        onSelectTab={setCommunityTab}
+        onClose={() => setCommunityTab(null)}
+        onUpdateProfile={(updater) => setProfile(updater)}
+        onLaunchClanWar={handleLaunchClanWar}
+        onLaunchFriendRematch={handleLaunchFriendRematch}
       />
 
       {friendLobbyOpen && (
@@ -1413,6 +1801,23 @@ export default function App() {
           matchFormat={matchFormat}
           lobbyElapsedSec={lobbyElapsedSec}
           targetPlaceLabel={lobbyPlaceLabel}
+          selectedStateName={lobbyConfigRef.current?.stateName ?? targetBattleState}
+          availableStates={ALL_INDIAN_STATES_AND_UTS.map((s) => s.stateName)}
+          durationModeLabel={durationLabel}
+          onChangeTargetState={(st) => {
+            setTargetBattleState(st);
+            const rec = getStateRecord(st);
+            startStaggeredLobby(
+              {
+                mode: 'STATE_BATTLE',
+                stateName: rec.stateName,
+                districtName:
+                  rec.stateName === profile.stateName ? profile.districtName : rec.capital,
+                baseMap: PVP_ARENA_MAP,
+              },
+              matchFormat
+            );
+          }}
           onChangeFormat={(fmt) => {
             if (lobbyConfigRef.current) {
               startStaggeredLobby(lobbyConfigRef.current, fmt);

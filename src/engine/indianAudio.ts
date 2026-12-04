@@ -303,6 +303,34 @@ class IndianAudioEngine {
       this.playSitarPluck(now + idx * 0.12, f, 0.085);
     });
   }
+
+  public playWheelTick() {
+    if (!this.sfxEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1180, now);
+    osc.frequency.exponentialRampToValueAtTime(420, now + 0.025);
+    gain.gain.setValueAtTime(0.085, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.03);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.032);
+  }
+
+  public playJackpot() {
+    if (!this.sfxEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    [392.0, 493.88, 587.33, 783.99, 987.77].forEach((f, idx) => {
+      this.playSitarPluck(now + idx * 0.065, f, 0.11);
+    });
+  }
 }
 
 export const indianAudio = new IndianAudioEngine();

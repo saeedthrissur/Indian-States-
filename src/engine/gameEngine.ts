@@ -1,4 +1,4 @@
-import { INDIAN_GENERALS } from '../data/indianProfiles';
+import { getEffectiveCommanders } from '../data/indianProfiles';
 import {
   ActiveAbilityType,
   ActiveBoosterSelection,
@@ -73,8 +73,10 @@ export function createBattleState(params: {
     isOnlineMultiplayer = false,
   } = params;
 
+  const effectiveCommanders = getEffectiveCommanders(profile, isOnlineMultiplayer);
   const general =
-    INDIAN_GENERALS.find((g) => g.id === profile.equippedGeneralId) ?? INDIAN_GENERALS[0];
+    effectiveCommanders.find((g) => g.id === profile.equippedGeneralId) ??
+    effectiveCommanders[0];
 
   const festivalGarrisonBonus = profile.activeFestival === 'GURPURAB' ? 3 : 0;
   const playerCap = 50 + (profile.permanentUpgrades.capacityLevel - 1) * 5;
@@ -103,6 +105,7 @@ export function createBattleState(params: {
       ownerId: tpl.ownerId,
       center: { ...tpl.center },
       polygon: tpl.polygon.map((p) => ({ ...p })),
+      extraPolygons: tpl.extraPolygons?.map((ring) => ring.map((p) => ({ ...p }))),
       troopCount: isLocalOwner
         ? tpl.initialTroops + playerGarrisonBonus
         : isNeutral
@@ -713,6 +716,38 @@ export function stepBattleSimulation(
     state.winnerFactionId = remaining[0] ?? 'rival_1';
   } else if (activeTeams.size === 1 && activeTeams.has(playerTeam)) {
     state.winnerFactionId = state.localFactionId;
+  } else if (state.map.timeLimitSec && state.elapsedSec >= state.map.timeLimitSec) {
+    // Timed 5-Min Blitz resolution: team with highest territory + garrison score wins
+    const teamScores = new Map<string, number>();
+    const factionScores = new Map<FactionId, number>();
+    for (const n of state.nodes) {
+      if (n.ownerId === 'neutral') continue;
+      const tId = state.factionTeams[n.ownerId] ?? `team_${n.ownerId}`;
+      const pts = 100 + n.troopCount;
+      teamScores.set(tId, (teamScores.get(tId) ?? 0) + pts);
+      factionScores.set(n.ownerId, (factionScores.get(n.ownerId) ?? 0) + pts);
+    }
+    let bestTeam = playerTeam;
+    let bestScore = teamScores.get(playerTeam) ?? -1;
+    for (const [tId, sc] of teamScores.entries()) {
+      if (sc > bestScore) {
+        bestScore = sc;
+        bestTeam = tId;
+      }
+    }
+    if (bestTeam === playerTeam) {
+      state.winnerFactionId = state.localFactionId;
+    } else {
+      let topRival: FactionId = 'rival_1';
+      let topRivalScore = -1;
+      for (const [fid, sc] of factionScores.entries()) {
+        if ((state.factionTeams[fid] ?? `team_${fid}`) === bestTeam && sc > topRivalScore) {
+          topRivalScore = sc;
+          topRival = fid;
+        }
+      }
+      state.winnerFactionId = topRival;
+    }
   }
 }
 
@@ -872,6 +907,9 @@ export function findNodeAtPoint(nodes: PolygonMapNode[], pt: Point): PolygonMapN
   }
   for (const node of nodes) {
     if (pointInPolygon(pt, node.polygon)) {
+      return node;
+    }
+    if (node.extraPolygons && node.extraPolygons.some((ep) => pointInPolygon(pt, ep))) {
       return node;
     }
   }

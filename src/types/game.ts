@@ -101,6 +101,27 @@ export type ForeignAidTargetMode = 'SELECTED' | 'ALL_CONQUERED';
 
 export type MatchFormat = 'SOLO' | 'DUEL_1V1' | 'ARENA_4P' | 'TEAM_2V2';
 
+export type MatchDurationMode =
+  | 'STATE_CONQUEST'
+  | 'BLITZ_5M'
+  | 'INSTANT_PLAY'
+  | 'SEASON_INDIA';
+
+export type RankTierId =
+  | 'BRONZE_1'
+  | 'BRONZE_2'
+  | 'BRONZE_3'
+  | 'SILVER_1'
+  | 'SILVER_2'
+  | 'SILVER_3'
+  | 'GOLD_1'
+  | 'GOLD_2'
+  | 'GOLD_3'
+  | 'PLATINUM_1'
+  | 'PLATINUM_2'
+  | 'DIAMOND_1'
+  | 'BHARAT_SAMRAT';
+
 export type PlayerColorKey =
   | 'PEACOCK_BLUE'
   | 'EMERALD_GREEN'
@@ -146,6 +167,7 @@ export interface MapNodeTemplate {
   ownerId: FactionId;
   center: Point;
   polygon: Point[];
+  extraPolygons?: Point[][];
   initialTroops: number;
   structureType?: StructureType;
   radarRadius?: number;
@@ -171,6 +193,7 @@ export interface MapDefinition {
   difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'ARENA';
   mode: 'CAMPAIGN' | 'PVP_ARENA' | 'FESTIVE' | 'STATE_BATTLE';
   stateName?: string;
+  timeLimitSec?: number;
   viewBox: { width: number; height: number };
   nodes: MapNodeTemplate[];
   hazards: HazardZoneTemplate[];
@@ -185,6 +208,7 @@ export interface PolygonMapNode {
   ownerId: FactionId;
   center: Point;
   polygon: Point[];
+  extraPolygons?: Point[][];
   troopCount: number;
   maxNativeCap: number;
   productionRate: number;
@@ -346,6 +370,66 @@ export interface QuestItem {
   claimed: boolean;
 }
 
+export interface ClanInfo {
+  id: string;
+  name: string;
+  tag: string;
+  symbol: DistrictSymbolId;
+  customEmoji?: string;
+  colorKey: PlayerColorKey;
+  regionLabel: string;
+  memberNames: string[];
+  trophies: number;
+  wins: number;
+  motto: string;
+}
+
+export interface ChatMessageItem {
+  id: string;
+  sender: 'SELF' | 'FRIEND';
+  text: string;
+  giftNote?: string;
+  timestamp: number;
+}
+
+export interface FriendRecord {
+  id: string;
+  displayName: string;
+  stateName: string;
+  districtName?: string;
+  regionId: IndianRegionId;
+  districtSymbol: DistrictSymbolId;
+  customDistrictEmoji?: string;
+  colorKey: PlayerColorKey;
+  bulletSymbol: BulletSymbolId;
+  mmr: number;
+  stars: number;
+  unreadCount: number;
+  messages: ChatMessageItem[];
+}
+
+export interface SocialPost {
+  id: string;
+  authorName: string;
+  authorPlace: string;
+  authorSymbolGlyph: string;
+  authorColorHex: string;
+  badgeLabel?: string;
+  content: string;
+  likes: number;
+  likedBySelf?: boolean;
+  giftReceivedCount: number;
+  createdAt: number;
+}
+
+export interface CustomFestivalItem {
+  id: string;
+  name: string;
+  description: string;
+  glyph: string;
+  accentHex: string;
+}
+
 export interface PlayerProfile {
   displayName: string;
   stateName: string;
@@ -363,12 +447,27 @@ export interface PlayerProfile {
   conqueredStates: string[];
   contestedStates: string[];
   totalIndiaWins: number;
+  seasonId: number;
+  seasonPoints: number;
+  rankTier: RankTierId;
   levelUnlocked: number;
   mmr: number;
   stars: number;
   coins: number;
+  silverCoins: number;
   gems: number;
   upgradeTokens: number;
+  ownedCosmeticIds: string[];
+  extraWheelTickets: number;
+  lastWheelSpinDate: string;
+  clanId: string | null;
+  customClans: ClanInfo[];
+  friends: FriendRecord[];
+  socialPosts: SocialPost[];
+  customCommanders: GeneralItem[];
+  customCommanderNames: Record<string, string>;
+  customFestivals: CustomFestivalItem[];
+  activeCustomFestivalId: string | null;
   permanentUpgrades: {
     garrisonLevel: number;
     productionLevel: number;

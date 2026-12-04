@@ -19,6 +19,10 @@ import {
   getDistrictsForState,
   getStateRecord,
 } from './indianDistricts';
+import {
+  DEFAULT_SOCIAL_POSTS,
+  DEFAULT_STARTER_FRIENDS,
+} from './socialMeta';
 
 export const INDIAN_STATES = ALL_INDIAN_STATES_AND_UTS;
 
@@ -581,8 +585,24 @@ function computeAvatarInitials(name: string): string {
   return Array.from(name).slice(0, 2).join('').toUpperCase();
 }
 
+export function getEffectiveCommanders(
+  profile: Pick<PlayerProfile, 'customCommanders' | 'customCommanderNames'>,
+  isOnlineMultiplayer = false
+): GeneralItem[] {
+  const base = INDIAN_GENERALS.map((g) => {
+    const customName = !isOnlineMultiplayer ? profile.customCommanderNames?.[g.id]?.trim() : '';
+    return customName ? { ...g, name: customName } : g;
+  });
+  if (isOnlineMultiplayer || !profile.customCommanders?.length) {
+    return base;
+  }
+  return [...base, ...profile.customCommanders];
+}
+
 /**
  * Generates diverse pan-Indian players and assigns Team IDs:
+ * - When preferredStateName is set (e.g. a user picks Kerala for a 4P match), prioritizes
+ *   local players from that state alongside pan-India rivals!
  * - Players who share the SAME District Symbol + Color automatically become Teammates!
  * - In TEAM_2V2, guarantees an allied partner matching your Symbol + Color vs rival squad.
  */
@@ -595,31 +615,46 @@ export function generateRegionalOpponents(
     PlayerProfile,
     'playerColorKey' | 'districtSymbol' | 'customDistrictEmoji'
   >,
-  matchFormat: MatchFormat = 'ARENA_4P'
+  matchFormat: MatchFormat = 'ARENA_4P',
+  preferredStateName?: string
 ): MatchParticipant[] {
+  const sameStatePool: AuthenticPlayerSeed[] = [];
   const sameRegionPool: AuthenticPlayerSeed[] = [];
   const otherRegionPool: AuthenticPlayerSeed[] = [];
 
   for (const seed of AUTHENTIC_PLAYER_POOL) {
     if (excludeNames.includes(seed.name)) continue;
     const st = getStateRecord(seed.state);
-    if (st.regionId === playerRegion) {
+    if (preferredStateName && st.stateName.toLowerCase() === preferredStateName.toLowerCase()) {
+      sameStatePool.push(seed);
+    } else if (st.regionId === playerRegion) {
       sameRegionPool.push(seed);
     } else {
       otherRegionPool.push(seed);
     }
   }
 
+  const shuffledState = [...sameStatePool].sort(() => Math.random() - 0.5);
   const shuffledSame = [...sameRegionPool].sort(() => Math.random() - 0.5);
   const shuffledOther = [...otherRegionPool].sort(() => Math.random() - 0.5);
 
-  // Mix pan-India diversity: 1 local + 2 pan-India players so Hindi/Gujarati/Malayalam/all states show up!
-  const combined = [
-    ...shuffledOther.slice(0, 2),
-    ...shuffledSame.slice(0, 2),
-    ...shuffledOther.slice(2),
-    ...shuffledSame.slice(2),
-  ];
+  // If a specific state was chosen, fill 1-2 slots from that state first + diverse pan-India players!
+  const combined =
+    shuffledState.length > 0
+      ? [
+          ...shuffledState.slice(0, 2),
+          ...shuffledOther.slice(0, 1),
+          ...shuffledSame.slice(0, 1),
+          ...shuffledState.slice(2),
+          ...shuffledOther.slice(1),
+          ...shuffledSame.slice(1),
+        ]
+      : [
+          ...shuffledOther.slice(0, 2),
+          ...shuffledSame.slice(0, 2),
+          ...shuffledOther.slice(2),
+          ...shuffledSame.slice(2),
+        ];
 
   const playerSig = playerProfile
     ? computeSymbolColorSignature({
@@ -746,12 +781,27 @@ export function createInitialProfile(): PlayerProfile {
     conqueredStates: [],
     contestedStates: [],
     totalIndiaWins: 0,
+    seasonId: 1,
+    seasonPoints: 0,
+    rankTier: 'BRONZE_1',
     levelUnlocked: 1,
     mmr: 1050,
     stars: 34,
     coins: 360,
+    silverCoins: 450,
     gems: 40,
     upgradeTokens: 25,
+    ownedCosmeticIds: [],
+    extraWheelTickets: 1,
+    lastWheelSpinDate: '',
+    clanId: null,
+    customClans: [],
+    friends: DEFAULT_STARTER_FRIENDS,
+    socialPosts: DEFAULT_SOCIAL_POSTS,
+    customCommanders: [],
+    customCommanderNames: {},
+    customFestivals: [],
+    activeCustomFestivalId: null,
     permanentUpgrades: {
       garrisonLevel: 1,
       productionLevel: 1,
