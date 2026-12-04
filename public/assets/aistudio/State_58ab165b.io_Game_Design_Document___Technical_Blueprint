@@ -1,0 +1,562 @@
+﻿Territory Conquest RTS: Game Design Document & Technical Blueprint
+Comprehensive Architectural and Systems Specification for Web and Mobile Platforms
+Game Overview & Genre Definition
+This title is a minimalist, fast-paced Real-Time Strategy (RTS) territory conquest game designed for mobile and web platforms. Players command sovereign nodes across partitioned maps, dynamically allocating finite unit reserves to overpower neutral states and hostile factions. Matches feature low input latency, instant tactical feedback, and zero turn-wait states, delivering continuous aggregate simulations lasting between 60 to 180 seconds.
+Target Objectives & Victory Conditions
+* Primary Objective: Eliminate all hostile factions by conquering every territorial node under opponent control.
+* Defeat Condition: Depletion of all owned territories and total annihilation of in-transit units.
+* Neutral Nodes: Independent non-aligned territories that serve as early buffers and force multipliers once subjugated.
+Core Gameplay Mechanics
+Territories & Node Architecture
+Maps are partitioned into vector polygons representing administrative territories. Each territory centers on a structural node acting as an anchor for unit production, defensive garrisons, and deployment vector origins.
+
+
+Node Attribute
+	Type
+	Description
+	id
+	String / UUID
+	Unique geographic region identifier
+	ownerId
+	String
+	Faction ID: player, neutral, ai_1, ai_2, etc.
+	polygonPath
+	Coordinate List
+	2D vector boundaries defining territorial bounds
+	centerPoint
+	Point (x, y)
+	Anchor position for garrison counts and transit vector hubs
+	troopCount
+	Integer
+	Active internal garrison size
+	structureType
+	Enum
+	standard_base, turret_base, slow_field_hub
+	
+
+Visual boundaries dynamically interpolate their fill colors to match the occupying faction's theme (#3B82F6 for player, #94A3B8 for neutral, and unique hues per AI faction).
+Troop Generation & Dynamic Cap System
+Unit generation is simulated as a continuous accumulator per base:
+
+
+* Base Passive Rate: Standard production yields 1.0 unit per second (t_rate = 1.0/sec).
+* Self-Production Cap: Base self-production halts when garrison size reaches 65 units (max_native_cap = 65).
+* Visual Indicator: Reaching 65 units replaces generation meters with a pause symbol (||), marking production dormancy.
+* Super-Cap Reinforcement Stacking: Nodes can store reinforcements beyond the 65-unit limit without an upper ceiling (e.g., 86, 141, 300+). Native production remains suspended until the garrison drops strictly below 65 units.
+Deployment & Combat Mechanics
+Unit maneuvers use directional gestures connecting one or more origins to a target node.
+Input Controls & Gesture Dispatch
+* Single-Base Deployment: Drag from an owned node to an adjacent or distant target node.
+* Multi-Base Dispatch: Dragging a continuous line intersecting multiple friendly bases queues each intersected node. Releasing over a target immediately dispatches streams simultaneously from all queued bases.
+* Deployment Partition: By default, nodes dispatch 50% of their current garrison upon command dispatch, rounding down: dispatch_count = floor(troop_count * 0.5). The remaining units stay behind as a defensive buffer.
+Transit Physics
+Units spawn as structured point streams navigating directly along planar vectors connecting base coordinates. Movements travel seamlessly across land and sea routes without terrain collision penalties, maintaining linear trajectory speeds.
+Combat Resolution
+Collisions resolve instantly upon reaching the destination's boundary radius:
+
+
+* Friendly Nodes (Reinforcement): Target garrison increments linearly: Target_Troops = Target_Troops + Incoming_Unit.
+* Hostile / Neutral Nodes (Siege): Target garrison decrements 1-to-1: Target_Troops = Target_Troops - Incoming_Unit.
+* Ownership Transition: If garrison drops below zero (Target_Troops < 0), node ownership transitions instantly to the attacking faction, and the garrison resets to 1. All pending units in transit continue executing against the new owner.
+Environmental Hazards & Special Zones
+The game environment incorporates decoupled structural and spatial modifiers that can exist independently or be stacked to form defensive chokepoints.
+
+
++-------------------------------------------------------------+
+|                      TURRET NODE                            |
+|                                                             |
+|           [ Outer Radar Radius (Dashed Circle) ]            |
+|       - Continuous rotational scan                          |
+|       - Tracks & eliminates hostile transit units           |
+|                                                             |
+|        +-------------------------------------------+        |
+|        |     SLOW ZONE (Down-Arrow Field)          |        |
+|        | - Multiplier: 0.4x transit speed          |        |
+|        | - Disorients & bunches incoming columns   |        |
+|        |                                           |        |
+|        |            ( O ) Base Core                |        |
+|        +-------------------------------------------+        |
++-------------------------------------------------------------+
+Radar Turret Mechanics (Spatial Interception)
+Radar turrets function as active point-defense systems covering an outer circular area.
+
+
+* Zone Architecture: An outer dashed-line boundary radius (R_radar ≈ 180px) defines the engagement envelope.
+* Targeting Protocol: Scans for hostile units crossing the boundary. Allied units transit unhindered.
+* Firing Cycle: Dispatches targeted projectiles at a static interval (0.25s per shot).
+* Damage: Each hit removes 1 unit from the hostile transit stream before it reaches the base.
+* Capture Inversion: Neutral turrets attack all incoming forces. Capturing a turret base immediately transfers the targeting logic to defend the new owner.
+Slow-Moving Region (Viscous Environmental Field)
+A hazard zone marked by down-arrow decals that degrades transit velocity.
+
+
+* Zone Envelope: A distinct area (R_slow ≈ 90px) placed either around a base or in open water/land chokepoints.
+* Velocity Modifier: Entering units receive a movement multiplier: v_eff = v_base * 0.40.
+* Tactical Consequence: Units compress into tight clusters, lengthening transit duration and increasing vulnerability to perimeter defenses.
+Modular Hazard Architecture
+Both systems are decoupled, allowing dynamic configuration per level:
+
+
+* Independent Turret: Fires at base velocity across wide visual corridors without slowing units down.
+* Independent Slow Field: Slows down approaching units without inflicting damage, creating opportunities for counter-maneuvers.
+* Overlapped Compound Trap: A slow zone nested directly inside a radar perimeter traps enemy waves in range longer, maximizing the turret's defensive efficiency.
+Power-Ups, Boosts & Progression Systems
+Pre-Match Boosters
+Prior to launching a level, players can spend meta-currency to activate tactical modifiers:
+
+
+Booster Name
+	Cost (Soft Currency)
+	Mechanical Impact
+	Extra Base
+	150 Coins
+	Grants 1 additional base at match launch, converting an adjacent neutral node.
+	Production +100%
+	100 Coins
+	Raises base production rate to 2.0 units/sec (Cap remains 65).
+	Movement Speed +100%
+	100 Coins
+	Doubles baseline transit speed for player units across all surfaces.
+	Tactical Reinforcement: Strategic Airdrop
+During gameplay, an airdrop ability charges via a continuous cooldown meter (45 seconds baseline). When activated:
+
+
+1. A transport aircraft flies linearly across the map coordinates.
+2. Drops parachute pods evenly across all player-controlled bases.
+3. Each pod adds +15 troops directly to the base garrison upon impact, ignoring the 65-unit self-production cap.
+Metagame & HUD Telemetry
+* Dominance Meter: A segmented progress bar fixed to the top HUD displaying real-time territory control percentages for each faction.
+* Level Progression: Completing stages rewards gold, stars, and incremental account experience.
+* Region Rush Mode: A competitive race against synchronized AI profiles. Players must conquer 6 sequential maps under continuous timers. Reaching the milestone first unlocks high-tier cosmetic and currency crates.
+Technical Architecture & Blueprint
+Core Data Models (TypeScript / JSON)
+Map & Node Entities
+interface Point {
+  x: number;
+  y: number;
+}
+
+
+interface PolygonMapNode {
+  id: string;
+  ownerId: string; // 'neutral' | 'player' | 'ai_1' ...
+  center: Point;
+  polygon: Point[];
+  troopCount: number;
+  maxNativeCap: number; // Default 65
+  productionRate: number; // Troops per second
+  productionAccumulator: number;
+  isSuppressed: boolean;
+}
+Hazard & Modifier Fields
+interface HazardZone {
+  id: string;
+  type: 'RADAR_TURRET' | 'SLOW_FIELD';
+  associatedNodeId?: string; // Optional linkage to an existing node
+  center: Point;
+  radius: number;
+  
+  // Specific to RADAR_TURRET
+  fireRate?: number; // Shots per second
+  lastFireTimestamp?: number;
+  targetUnitId?: string | null;
+
+
+  // Specific to SLOW_FIELD
+  speedMultiplier?: number; // e.g., 0.4
+}
+Active Unit Entity
+interface TroopUnit {
+  id: string;
+  ownerId: string;
+  sourceNodeId: string;
+  targetNodeId: string;
+  position: Point;
+  velocity: Point;
+  baseSpeed: number;
+  currentSpeed: number;
+  pathVector: Point;
+  distanceRemaining: number;
+  isAlive: boolean;
+}
+Game Loop & Simulation Architecture
+The engine uses a deterministic update step driven by delta-time accumulation:
+
+
+function updateGame(deltaTime: number): void {
+  // 1. Base Unit Production
+  for (const node of gameState.nodes) {
+    if (node.ownerId !== 'neutral' && node.troopCount < node.maxNativeCap) {
+      node.productionAccumulator += node.productionRate * deltaTime;
+      if (node.productionAccumulator >= 1.0) {
+        const generated = Math.floor(node.productionAccumulator);
+        node.troopCount = Math.min(node.maxNativeCap, node.troopCount + generated);
+        node.productionAccumulator -= generated;
+      }
+    }
+  }
+
+
+  // 2. Troop Spatial Translation & Slow Zone Detection
+  for (const unit of gameState.activeUnits) {
+    let speedMult = 1.0;
+
+
+    for (const zone of gameState.hazardZones) {
+      if (zone.type === 'SLOW_FIELD') {
+        const dx = unit.position.x - zone.center.x;
+        const dy = unit.position.y - zone.center.y;
+        if ((dx * dx + dy * dy) <= (zone.radius * zone.radius)) {
+          speedMult *= zone.speedMultiplier ?? 0.5;
+        }
+      }
+    }
+
+
+    unit.currentSpeed = unit.baseSpeed * speedMult;
+    const moveDist = unit.currentSpeed * deltaTime;
+    
+    unit.position.x += unit.velocity.x * moveDist;
+    unit.position.y += unit.velocity.y * moveDist;
+    unit.distanceRemaining -= moveDist;
+
+
+    // Node Arrival Detection
+    if (unit.distanceRemaining <= 0) {
+      resolveCombat(unit);
+      unit.isAlive = false;
+    }
+  }
+
+
+  // 3. Radar Turret Interception Execution
+  for (const zone of gameState.hazardZones) {
+    if (zone.type === 'RADAR_TURRET') {
+      const turretOwner = zone.associatedNodeId 
+        ? gameState.nodes.find(n => n.id === zone.associatedNodeId)?.ownerId 
+        : 'neutral';
+
+
+      if (currentTime - (zone.lastFireTimestamp ?? 0) >= (1 / (zone.fireRate ?? 4))) {
+        // Find nearest hostile unit within the radar radius
+        const target = findNearestHostileUnit(zone.center, zone.radius, turretOwner);
+        if (target) {
+          target.isAlive = false; // Intercept unit
+          spawnTracer(zone.center, target.position);
+          zone.lastFireTimestamp = currentTime;
+        }
+      }
+    }
+  }
+
+
+  // 4. Memory Cleanup
+  gameState.activeUnits = gameState.activeUnits.filter(u => u.isAlive);
+}
+AI Decision Heuristics
+AI agents cycle through an evaluation tick every 1.5 seconds per difficulty tier:
+
+
+1. Threat Assessment: Scans bordering rival nodes. Computes local garrison deltas: Δ = Own_Garrison - Target_Garrison.
+2. Target Prioritization:
+   * Prioritize adjacent neutral nodes with low garrison counts (garrison < 15).
+   * Target enemy supply lines where Own_Garrison > Target_Garrison * 1.35.
+   * Avoid attacking through active hostile radar turrets unless friendly forces have a 3:1 numerical advantage.
+3. Dispatch Trigger: Fires multi-base allocations once garrisons exceed 70% of their local caps.
+Implementation Roadmap
+Phase
+	Milestone
+	Technical Focus
+	Phase 1
+	Canvas & Voronoi Generation
+	Render interactive vector maps via SVG/Canvas. Set up polygon boundary collision, hit-testing, and dynamic faction palette shaders.
+	Phase 2
+	Production & Maneuvers
+	Build continuous production caps (max = 65), gesture-based path dragging, multi-base queues, and point-to-point unit physics.
+	Phase 3
+	Combat & Ownership Logic
+	Implement 1-to-1 resolve algorithms, node capture resets, and top-bar territory dominance calculations.
+	Phase 4
+	Hazard Zones & Overlaps
+	Build modular radar targeting entities and slow-zone spatial fields. Add visual effects for interception tracers and viscous trail debuffs.
+	Phase 5
+	AI Engine & Meta Loops
+	Integrate heuristic state machines across dynamic difficulty curves, along with pre-match boosts, airdrops, and Region Rush progression.
+	
+
+Faction Visual Identity & In-Game Feedback
+To enhance battlefield clarity and express customization, visual differentiation is applied across unit streams and real-time state badges.
+Distinct Troop Projectile Sprites
+Rather than generic dots, each faction or equipped army customizes the planar projectile silhouette representing units in transit:
+
+
+* Blue Eagle (Player / US archetype): Deploys miniature fighter jet / delta-wing drone sprites advancing in streamlined formations.
+* Green Faction: Deploys aerodynamic crescent / curved boomerang shockwave pulses.
+* Teal Faction: Deploys heavy circular solid energy nodes with high-contrast outlines.
+* Yellow / Gold Lion Faction: Deploys luminous golden spherical shells trailing soft particle embers.
+Active Boost & Status Badges
+When match boosters or perks are activated (e.g., Production +100%), owned bases display a dynamic blue upward-chevron badge (↑) adjacent to their numeric troop count. Reaching native generation limits continues to display the dual-bar dormancy icon (||).
+Expanded Modes: 4-Player PvP Arena & Regional Multi-Faction Battles
+4-Player PvP Matchmaking & Arena Flow
+In addition to linear campaign levels, the PvP Arena enables four simultaneous human or synchronized rival factions (Blue, Green, Teal, Gold/Brown) competing on symmetric or historical partitioned territories such as Scotland and Great Britain.
+
+
+* Pre-Match Matchmaking Overlay: Displays profile cards for each matched commander showcasing player avatars, national flags, matchmaking rating (MMR), and trophy star counts.
+* Dynamic Passively Growing Neutrals: In PvP Arena mode, neutral territories are not static. Neutral garrisons passively regenerate and increase in size over time (e.g., ticking from 27 → 36 → 45 → 50+), creating an escalating cost of expansion and penalizing passive turtling.
+* Rival Power-Up Telemetry: Dedicated HUD meters anchored at the top-right display real-time charge progress for each opponent's active abilities (Strategic Airdrop cooldowns and Speed Boost activation states).
+* Real-Time Reaction Emotes: A bottom-left quick-chat toggle summons an emote wheel featuring instant reactions (Angry, Happy, Sad, Shocked, Eye-roll) rendered above the player's home territory base.
+* Exit Battle Confirmation: Mid-battle abort requests trigger an explicit confirmation dialog ("EXIT: LEAVE THE BATTLE?"), warning of rating star forfeitures before disconnecting.
+Dynamic Bot Backfill & Hybrid Multiplayer Architecture
+To guarantee zero wait states and continuous competition across both synchronous arena matches and asynchronous meta-modes, a hybrid backfill and simulation engine powers matchmaking while maintaining strict, covert bot anonymity:
+
+
+* Strict Bot Anonymity (Zero UI Disclosure): Under no circumstances should the client display [BOT] tags, robot iconography, or any visual marker indicating an opponent is AI-controlled. Every participant in 4-Player PvP Arena, Region Rush, and League leaderboards must appear identical to an authentic live human commander across matchmaking cards, HUD power-up meters, and victory screens.
+* Instant Silent Fallback (3–5s Window): If concurrent human players do not fill an arena room within a strict 3–5 second matchmaking window, remaining open slots are silently and seamlessly backfilled with generated profiles featuring plausible commander handles (e.g., Digger, Mad Irishman, Sidewalk Enforcer, ChocoNutsX, Naruto Kage, TecTonic, Player9619356), custom avatars, national flags, dynamic MMR ratings, and star counters.
+* Human-Like Behavioral Emulation: Backfilled AI agents emulate natural human playstyles (rusher, turtler, flanker) with randomized reaction latencies (reactionDelayMs: 250–600ms). Bots actively charge and deploy active abilities (Strategic Airdrop, Speed Surge) and dispatch contextual emotes (Angry, Shocked, Happy, Eye-roll) during major territorial swings to maintain complete immersion.
+* Asynchronous Race & Leaderboard Simulation: In Region Rush (5-lane campaign races) and 100-player weekly League divisions, simulated opponents advance their territory stages and star totals through continuous probabilistic timers, ensuring players always contend with an active, evolving leaderboard pace.
+Permanent Upgrades & Squad Customization
+Upgrades Tab: Core Baseline Progression
+Players invest soft currency (Coins) into three permanent stat attributes. Progress along the aggregate upgrade tier advances a milestone track unlocking bonus chests and Skip-Ad tickets:
+
+
+Attribute
+	Scaling Formula
+	Gameplay Description
+	Garrison
+	+4 Troops / Level
+	Starting unit count stationed at owned bases at match launch (e.g., Lvl 1: 12, Lvl 4: 24 troops).
+	Production
+	+0.25 Units/sec / Level
+	Base passive generation tick across all owned territorial nodes (e.g., Lvl 4: 1.75 units/sec).
+	Capacity
+	+5 Cap / Level
+	Ceiling threshold where native base self-production halts (e.g., Lvl 1: 50, Lvl 4: 65 max native units).
+	
+
+Squad Tab: Generals, Units & Bases
+The Squad system allows collection, equip actions, and shard-based leveling powered by Upgrade Tokens and duplicate cards:
+
+
+* Generals (Commanders): Assignable leaders providing passive traits. Includes historical and stylized figures across rarity tiers: Colonel Eagle, Shogun Nobu, Centurion Maximus, Emperor Louis, Daimyo Zero, Dr. Mort, and the legendary Jarl Ragnar.
+* Units: Customizes the visual skin, movement trail, and speed efficiency of marching columns.
+* Bases: Citadel skins that modify node aesthetics, defensive structure appearances, and radial capture effects.
+Economy, Idle Generators, Quests & Competitions
+Multi-Currency System
+* Coins (Soft Currency): Earned through campaign victories, league battles, and idle generation. Expended on permanent stat upgrades and pre-match boosts.
+* Gems (Hard Currency): Premium resource obtained via IAP, album milestone completion, or quest gifts. Used to purchase elite Squad card packs and instant unlocks.
+* Upgrade Tokens: Dedicated currency combined with duplicate cards to level up Generals, Units, and Bases.
+* Skip-Ad Tickets: Consumable passes allowing instant collection of rewarded-ad bonuses (e.g., post-match x3 victory coin multipliers).
+Idle Rewards & Quick Earnings
+Offline income continuously accumulates Coins (e.g., 160/h) and Upgrade Tokens (e.g., 25/h) up to an 8-hour storage capacity. A "Quick Earnings" feature permits players to instantly redeem 4 hours of accumulated generator yields via ad-view or gem exchange.
+Squad Packs & Collectible Sticker Albums
+Tiered Squad card packs (1-Star Blue, 2-Star Pink, 3-Star Gold) award commander shards and upgrade tokens. In parallel, thematic Sticker Albums (Cats, Discoverers, Flags, Food, Sights, Space) provide collectible card sets; completing all 6/6 sets grants a grand prize of 300 Gems and unlocks Legendary General Jarl Ragnar.
+Daily & Weekly Quests System
+Engagement tasks grant progression Stars that unlock milestone gift boxes at 70, 140, and 210 Stars:
+
+
+4. Enter the game (Daily check-in: +10 Stars).
+5. Kill enemy units in transit (+20 Stars).
+6. Open 1 Squad Pack (+15 Stars).
+7. Complete 3 main campaign levels (+25 Stars).
+8. Capture 10 enemy base citadels (+20 Stars).
+9. Upgrade any Squad element (+15 Stars).
+League Leaderboard & Post-Match Flow
+Ranked ladders group 100 players per division tier (e.g., Bronze 1, Silver, Gold). Victories yield rating stars and standard gold with a 3x ad/ticket multiplier prompt; defeats withhold stars or incur rank decay in upper divisions.
+Extended Technical Data Schemas (TypeScript)
+
+
+
+
+interface PlayerProfile {
+  userId: string;
+  mmr: number;
+  stars: number;
+  currencies: {
+    coins: number;
+    gems: number;
+    upgradeTokens: number;
+    skipAdTickets: number;
+  };
+  permanentUpgrades: {
+    garrisonLevel: number; // base start troops = 12 + (lvl * 4)
+    productionLevel: number; // rate = 1.0 + (lvl * 0.25)
+    capacityLevel: number; // cap = 50 + (lvl * 5)
+  };
+  equippedSquad: {
+    generalId: string; // e.g. 'general_jarl_ragnar'
+    unitSkinId: string; // e.g. 'unit_drone_fighter'
+    baseSkinId: string; // e.g. 'base_citadel_steel'
+  };
+  idleStorage: {
+    lastClaimTimestamp: number;
+    maxIdleHours: number; // 8.0
+  };
+}
+
+
+interface PvPParticipant {
+  userId: string;
+  displayName: string;
+  avatarUrl: string;
+  mmr: number;
+  stars: number;
+  /** @internal Never expose in UI */
+  isBot: boolean;
+  reactionDelayMs: number; // Simulated latency (e.g. 250-600ms)
+  aiPersonality?: 'RUSHER' | 'TURTLE' | 'FLANKER' | 'BALANCED';
+}
+
+
+interface PvPConfig {
+  isPvP: boolean;
+  participants: PvPParticipant[];
+  neutralGrowthRate: number; // e.g. 0.2 troops/sec growth on uncaptured nodes
+  rivalPowerups: Record<string, { airdropCooldownRatio: number; speedActive: boolean }>;
+  emoteQueue: Array<{ senderId: string; emoteType: 'ANGRY'|'HAPPY'|'SAD'|'SHOCKED'|'EYEROLL'; timestamp: number }>;
+}
+
+
+interface QuestItem {
+  id: string;
+  title: string;
+  targetCount: number;
+  currentCount: number;
+  rewardStars: number;
+  completed: boolean;
+}
+
+
+interface AlbumCollection {
+  setId: 'CATS' | 'DISCOVERERS' | 'FLAGS' | 'FOOD' | 'SIGHTS' | 'SPACE';
+  cardsOwned: number[]; // 1..6
+  isSetComplete: boolean;
+}
+Live-Ops, Seasonal Progression & Monetization Ecosystem
+Live-Ops & Seasonal Progression: 30-Tier Battle Pass (Season 1)
+The Battle Pass provides a 30-day linear seasonal progression system structured across dual-track rewards unlocked via Battle Pass Points earned from Daily and Weekly Quests:
+
+
+* Dual-Track Structure: Features 30 progression tiers where each tier requires 90 Battle Pass Points to unlock.
+* Free Pass: Standard reward track accessible to all active players. Awards 1-Star, 2-Star, and 3-Star Squad Packs, soft currency Coins (320–640), Upgrade Tokens (50–150), Unit Shards, pre-match tactical Boosters, and small Gem allotments (10–15 Gems).
+* Gold Pass (Premium Track): In-app purchase unlock granting access to the premium tier lane. Unlocks exclusive Ninja Commander and Unit shards, substantial Gem caches (100–300 Gems), premium 2-Star and 3-Star Squad Packs, large quantities of Upgrade Tokens (200–1,000), increased Coins (800–1,600), and Skip'It tickets (5–10).
+* Post-30 Bonus Loop: Upon reaching and clearing Tier 30, an overflow bonus bank activates. Every additional 300 Battle Pass Points accumulated grants a recurring 2-Star Epic Booster Pack. A "Claim All" convenience button allows bulk redemption of all pending rewards across both tracks.
+Daily Spin Wheel & Milestone Tracker
+To drive day-over-day retention, players receive free and ad-subsidized access to an 8-segment prize roulette paired with a cumulative milestone tracker:
+
+
+* 8-Segment Prize Wheel: Weighted wheel awarding Skip'It Tickets (x3), Gems (100), Coins (320), Upgrade Tokens (75), Extra Base Boosters (x1), and tiered Squad/Sticker Album Packs (1-Star Blue, 2-Star Pink, 3-Star Gold).
+* 5-Spin Milestone Track: An integrated horizontal meter tracks total spins completed, dispensing a bonus milestone chest upon logging 5 complete spins.
+Complete Storefront Architecture (Shop Tab)
+The in-game store provides unified purchasing across direct real-money bundles, hard currency conversions, and free daily retention handouts:
+
+
+* Starter & Premium Bundles: Limited-time and featured packs packaging Gems, Skip'It Tickets, rare Squad card packs, and the permanent "No More Ad Breaks / Play Offline" monetization entitlement.
+* Gems (Hard Currency): Direct IAP purchase tiers (e.g., 750 Gems, 1,500 Gems) and a 24-hour recurring free claim granting 5 Gems.
+* Coins (Soft Currency): Includes a daily free claim of 480 Coins alongside four tiered Gem exchange tiers: 640 Coins (50 Gems), 4,480 Coins (300 Gems, labeled "Most Popular"), 12,000 Coins (750 Gems), and 25,600 Coins (1,500 Gems, labeled "Best Offer").
+* Supplies (Upgrade Tokens): Features a daily free claim of 15 tokens alongside Gem conversion tiers: 100 Tokens (50 Gems), 630 Tokens (300 Gems), 1,750 Tokens (750 Gems), and 3,800 Tokens (1,500 Gems, labeled "Best Offer").
+* Skip'Its (Skip-Ad Passes): Dedicated consumable pass bundles enabling users to bypass rewarded video ads while instantly unlocking multiplier rewards.
+Settings, Profile Customization & Compliance
+The system settings menu integrates client configuration, player identity customization, and privacy/legal regulatory compliance:
+
+
+* Player Profile: Editable Commander callsign field (defaulting to system identifiers like PLAYER7922054) with inline alphanumeric renaming.
+* Audio & Haptics Controls: Independent toggle switches for Device Vibration/Haptics feedback, Background Music, and In-Game Sound Effects (SFX).
+* Localization & Legal: Comprehensive multi-language selector (English, French, German, Spanish, etc.), Apple/Google Restore Purchases mechanism, Privacy Settings and Terms of Use consent modals, and real-time client build version telemetry (e.g., v4.5.1).
+Extended Technical Data Schemas (Live-Ops & Settings)
+interface BattlePassTier {
+  tier: number;
+  pointsRequired: number; // 90
+  freeReward: { type: string; amount: number; claimed: boolean };
+  goldReward: { type: string; amount: number; claimed: boolean };
+}
+
+
+interface BattlePassState {
+  seasonId: string; // e.g. 'season_01'
+  currentTier: number; // 1..30
+  currentPoints: number;
+  pointsPerTier: number; // 90
+  isGoldPassUnlocked: boolean;
+  bonusBankPoints: number; // Multiples of 300 post-tier 30
+  tiers: BattlePassTier[];
+}
+
+
+interface DailySpinState {
+  lastFreeSpinTimestamp: number;
+  spinsCompleted: number; // Resets every 5 spins
+  wheelSegments: Array<{
+    id: string;
+    type: 'SKIP_IT' | 'GEMS' | 'COINS' | 'UPGRADE_TOKENS' | 'BOOSTER_EXTRA_BASE' | 'PACK_1_STAR' | 'PACK_2_STAR' | 'PACK_3_STAR';
+    amount: number;
+    weight: number;
+  }>;
+}
+
+
+interface UserSettings {
+  playerName: string; // e.g. 'PLAYER7922054'
+  hapticsEnabled: boolean;
+  musicEnabled: boolean;
+  sfxEnabled: boolean;
+  language: string; // 'en' | 'es' | 'de' | 'fr' ...
+  adsRemoved: boolean; // Permanent 'No More Ad Breaks' entitlement
+  clientVersion: string; // 'v4.5.1'
+}
+
+Campaign Progression, Onboarding & Advanced Tactical Systems
+Analysis of early-stage campaign data, FTUE (First-Time User Experience) onboarding, and extended gameplay captures reveals detailed continental progression architecture, progressive feature gates, and high-tier tactical maneuvers.
+
+
+Global Continent Maps & Regional Campaign Progression
+* Continent & Regional Sectors: Full-scale campaign maps span structured world theaters including North America (Western, Central-Western, and Eastern United States sectors), Europe, Australia & New Zealand, South America, and the British Isles (UK & Ireland).
+* Progressive Regional Expansion: Stages advance sequentially through bordering geographic clusters. Level 1 introduces Western US territories (WA, OR, ID, CA, NV, UT, AZ). Level 2 unlocks adjacent Central-Western states (MT, WY, CO, NM, ND, SD, NE, KS, OK, TX). Upon completing a sector, conquered territories persist as subdued, pastel background topography, maintaining contiguous geographical immersion.
+* Difficulty & Faction Scaling: Early campaigns introduce accessible 1v1 duels against a single rival faction across Levels 1–2, scaling progressively into chaotic 3-, 4-, and 5-faction regional free-for-alls requiring multi-front defense.
+First-Time User Onboarding & Progressive Feature Unlocking
+* Initial Color Selection: Prior to initiating Level 1, players encounter a "CHOOSE YOUR COLOR" prompt, selecting either Blue or Red as their initial faction palette (freely modifiable in Settings post-onboarding).
+* Guided Gesture Tutorial: Interactive hand-pointer animations demonstrate single-base drag deployment in Level 1, followed by multi-base drag queuing across contiguous bases in Level 2 to execute simultaneous strikes.
+* Gated Meta-Progression: Main navigation tabs and metagame modules reveal progressively to avoid cognitive overload:
+   * Post-Level 1: Unlocks the Upgrades tab (Garrison, Production, Capacity permanent stat upgrades) with a guided tutorial prompt to buy the first Garrison upgrade for 25 Coins.
+   * Level 5: Unlocks the Shop tab and Squad customization tab (Generals, Units, Bases).
+   * Level 8: Unlocks the League leaderboard and competitive 4-Player PvP Arena mode.
+   * Level 10: Unlocks the Album tab (Collectible Sticker Albums).
+   * Level 20: Unlocks Daily Operations (Daily & Weekly Quests).
+
+
+Campaign Gate
+	Unlocked Feature / Tab
+	Description & Key Details
+	Post-Level 1
+	Upgrades Tab
+	Permanent stat attributes (Garrison, Production, Capacity); guided 25-Coin purchase tutorial.
+	Level 5
+	Shop & Squad Tabs
+	In-game storefront, Generals, Unit skins, and Base citadels customization & card upgrades.
+	Level 8
+	League & PvP Arena
+	100-player ranked division leaderboards and 4-Player real-time / rival arena match flow.
+	Level 10
+	Album Tab
+	6 collectible sticker sets (Cats, Discoverers, Flags, Food, Sights, Space) yielding 300 Gems & Jarl Ragnar.
+	Level 20
+	Daily Operations
+	Daily and weekly quest systems with star progression gift milestones (70, 140, 210 Stars).
+	Expanded Visual Identity, Territory Shading & Active Ability Slots
+* Custom Base Emblems: Nodes feature customizable interior iconography including Shields, Imperial Crowns, Castles/Rooks, Floral Emblems, and Five-Point Stars.
+* Garrison-Based Territory Shading: Vector polygon fill opacity and color saturation dynamically scale with troop count. Sparsely defended nodes render in desaturated pastel tones, while heavily fortified strongholds (40–200+ units) project deep, saturated faction colors.
+* Conformal Polygon Slow Zones & Multi-Turrets: Slow-down fields can conform directly to an entire territory's polygon boundaries rather than static radial circles. High-difficulty maps also feature multiple independent radar turrets operating concurrently.
+* Active Ability Slot & Dominance Avatar: A dedicated bottom-center HUD circular slot houses the active tactical skill (Parachute Airdrop, Shield Defense, or Speed Surge) flanked by 3-star victory rating counters. At the top of the HUD, the player's Countryball/Commander avatar moves dynamically across the territory dominance progress bar.
+Advanced Strategic Mechanics & AI Combat Behaviors
+* Two-Tier Capacity & Super-Stacking: Native self-generation halts upon reaching the base Capacity threshold (50 baseline, upgradable to 65+), marked by the pause glyph (||). External reinforcement streams funneling into a central redoubt stack past this threshold up to 200+ (and reaching 331+ through continuous waves).
+* AI Funneling & Coordinated Counter-Attacks: Advanced AI profiles automatically consolidate troops from rear-guard provinces into frontline chokepoints and initiate multi-origin simultaneous counter-strikes when under pressure.
+* Flanking, Encirclement & Attrition: To neutralize 200–331 super-stacks, players must execute encirclement strategies—capturing flanking perimeter states to isolate the redoubt, followed by coordinated 5-base converging drag strikes and continuous troop conveyor streams to wear down the garrison.
+Late-Game Scaling, Tactical Speed Surge & Endgame Reward Loop
+Late-Game Stat Scaling & High-Volume Troop Numbers
+* Endgame Progression Curve: Campaign progression extends into late-game stages (e.g., Level 3,000+) where baseline attributes scale into high-volume figures. Starting garrisons (Units at Start) scale into thousands (e.g., 7,432+ troops), passive production rates (Production Speed) accelerate up to 89.8+/sec, and native base caps scale proportionally alongside rival AI forces to preserve combat tension.
+* Compact Number Formatting: When base garrison counts exceed 999 units, HUD labels dynamically format into compact numerical representations or auto-scale typography to ensure numbers remain readable without clipping or overflowing vector territory boundaries.
+Active Tactical Speed Surge & Behind-Enemy-Lines Maneuvers
+* Speed Surge Active Ability: Alongside Parachute Airdrop and Shield Defense, players can equip the Speed Surge tactical ability in the circular bottom-center HUD slot (represented by a running silhouette icon). When activated, it grants a temporary global movement velocity multiplier across all active friendly transit streams, enabling rapid perimeter interception and deep behind-enemy-lines decapitation strikes.
+* High-Garrison Neutral Buffers: Advanced layouts feature heavily fortified neutral buffer states (50–80+ starting garrisons). Players leverage these high-cost barriers tactically by baiting aggressive rival factions into expending troops against the neutral bastion, subsequently executing a secondary blitz to capture the depleted node.
+Post-Victory Reward Multiplier Flow (YOU WON & GET x3)
+* Victory Banner & Coin Payout: Conquering the final enemy territory triggers the celebratory "YOU WON" post-match screen, displaying star ratings and base Coin earnings scaled to the stage tier.
+* GET x3 Multiplier Flow: A prominent "GET x3" call-to-action button allows players to triple their victory Coin payout by consuming a Skip'It ticket or completing a rewarded video ad, flanked by a standard baseline claim button to return immediately to the world theater map.

@@ -1,0 +1,6 @@
+{
+  "name": "Indian-States.io",
+  "description": "Fast-paced Indian real-time territory conquest game featuring regional maps, multilingual support, festive events, traditional music, friend multiplayer rooms, and seamless offline play.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
