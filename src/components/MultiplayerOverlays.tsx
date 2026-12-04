@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { t } from '../data/i18n';
 import { FESTIVE_EVENT_MAP, PVP_ARENA_MAP } from '../data/indianMaps';
-import { getFactionPalettes } from '../data/indianProfiles';
+import { getDistrictSymbolGlyph, getFactionPalettes } from '../data/indianProfiles';
 import {
   FriendRoomState,
   MatchParticipant,
@@ -32,7 +32,7 @@ export const RegionalMatchmakingOverlay: React.FC<MatchmakingOverlayProps> = ({
   onCancel,
 }) => {
   const lang = profile.language;
-  const palettes = getFactionPalettes(profile.playerColorKey);
+  const palettes = getFactionPalettes(profile, participants);
 
   return (
     <div className="fixed inset-0 z-50 bg-[#EEF1F5] flex flex-col items-center justify-center p-4">
@@ -44,12 +44,15 @@ export const RegionalMatchmakingOverlay: React.FC<MatchmakingOverlayProps> = ({
           <p className="text-sm text-slate-500 flex items-center justify-center gap-1.5">
             <MapPin className="w-4 h-4 text-orange-500" />
             <span>
-              {t(lang, 'sameRegionPriority')} <strong className="text-slate-800">{profile.stateName}</strong>
+              {t(lang, 'sameRegionPriority')}{' '}
+              <strong className="text-slate-800">
+                {profile.districtName}, {profile.stateName}
+              </strong>
             </span>
           </p>
         </div>
 
-        {/* 4 Authentic Regional Commander Slots (Strict Zero Bot Disclosure) */}
+        {/* 4 Regional Player Slots */}
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
           {[0, 1, 2, 3].map((slotIdx) => {
             const p = participants[slotIdx];
@@ -69,23 +72,34 @@ export const RegionalMatchmakingOverlay: React.FC<MatchmakingOverlayProps> = ({
             }
 
             const fColor = palettes[p.factionId]?.baseHex ?? '#3B82F6';
+            const symGlyph = getDistrictSymbolGlyph(p.districtSymbol);
+            const locationLabel = p.districtName
+              ? `${p.districtName}, ${p.stateName}`
+              : p.stateName;
+
             return (
               <div
                 key={p.id}
                 className="p-4 rounded-xl border border-slate-200 bg-white flex items-center gap-3.5 shadow-2xs"
               >
                 <div
-                  className="w-12 h-12 rounded-xl flex items-center justify-center text-white font-extrabold text-base shrink-0 border-2 border-white shadow-xs"
+                  className="relative w-12 h-12 rounded-xl flex items-center justify-center text-white font-extrabold text-base shrink-0 border-2 border-white shadow-xs"
                   style={{ backgroundColor: fColor }}
                 >
-                  {p.avatarInitials}
+                  <span>{p.avatarInitials}</span>
+                  <span
+                    className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full bg-white text-slate-900 border border-slate-200 flex items-center justify-center text-[11px] shadow-2xs"
+                    aria-hidden="true"
+                  >
+                    {symGlyph}
+                  </span>
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="font-bold text-slate-900 truncate">{p.displayName}</div>
-                  <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5">
-                    <span>{p.stateName}</span>
+                  <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5 truncate">
+                    <span className="truncate">{locationLabel}</span>
                     <span aria-hidden="true">·</span>
-                    <span className="tabular-nums font-semibold text-slate-700">
+                    <span className="tabular-nums font-semibold text-slate-700 shrink-0">
                       {p.mmr} MMR
                     </span>
                   </div>
@@ -103,7 +117,7 @@ export const RegionalMatchmakingOverlay: React.FC<MatchmakingOverlayProps> = ({
           <button
             onClick={onCancel}
             disabled={readyToLaunch}
-            className="px-5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition"
+            className="px-5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition cursor-pointer"
           >
             {t(lang, 'cancel')}
           </button>
@@ -144,7 +158,7 @@ export const FriendLobbyOverlay: React.FC<FriendLobbyModalProps> = ({
   const [copied, setCopied] = useState(false);
   const [offlineMapId, setOfflineMapId] = useState(PVP_ARENA_MAP.id);
   const lang = profile.language;
-  const palettes = getFactionPalettes(profile.playerColorKey);
+  const palettes = getFactionPalettes(profile);
 
   const isHost = room?.players.some((p) => p.clientId === myClientId && p.isHost) ?? false;
 
@@ -167,7 +181,7 @@ export const FriendLobbyOverlay: React.FC<FriendLobbyModalProps> = ({
           </div>
           <button
             onClick={onClose}
-            className="w-9 h-9 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500"
+            className="w-9 h-9 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -190,7 +204,7 @@ export const FriendLobbyOverlay: React.FC<FriendLobbyModalProps> = ({
                 <div className="flex items-center gap-2">
                   <input
                     type="text"
-                    placeholder={t(lang, 'roomCode') + ' (e.g. RAJ482)'}
+                    placeholder={t(lang, 'roomCode') + ' (e.g. IND482)'}
                     value={joinCode}
                     onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
                     maxLength={8}
@@ -199,7 +213,7 @@ export const FriendLobbyOverlay: React.FC<FriendLobbyModalProps> = ({
                   <button
                     onClick={() => joinCode.trim() && onJoinRoom(joinCode.trim())}
                     disabled={!joinCode.trim() || !isConnected}
-                    className="px-5 py-3 rounded-xl bg-slate-900 text-white font-bold text-sm hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 transition whitespace-nowrap"
+                    className="px-5 py-3 rounded-xl bg-slate-900 text-white font-bold text-sm hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 transition whitespace-nowrap cursor-pointer"
                   >
                     {t(lang, 'joinRoom')}
                   </button>
@@ -212,14 +226,14 @@ export const FriendLobbyOverlay: React.FC<FriendLobbyModalProps> = ({
                 {!isConnected && (
                   <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 space-y-2.5">
                     <p className="text-xs text-amber-800 font-medium">
-                      Instant regional arena is ready even without live server signal. Select a map and start right away:
+                      Offline Arena ready! Pick a map to launch a 4-player match immediately:
                     </p>
                     <div className="grid grid-cols-2 gap-2">
                       {[PVP_ARENA_MAP, FESTIVE_EVENT_MAP].map((m) => (
                         <button
                           key={m.id}
                           onClick={() => setOfflineMapId(m.id)}
-                          className={`p-2 rounded-lg text-xs font-bold border ${
+                          className={`p-2 rounded-lg text-xs font-bold border cursor-pointer ${
                             offlineMapId === m.id
                               ? 'bg-white border-amber-500 text-slate-900'
                               : 'bg-amber-100/40 border-transparent text-slate-600'
@@ -245,7 +259,7 @@ export const FriendLobbyOverlay: React.FC<FriendLobbyModalProps> = ({
                 </div>
                 <button
                   onClick={handleCopy}
-                  className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 hover:bg-slate-100 flex items-center gap-1.5"
+                  className="px-4 py-2 rounded-xl bg-white border border-slate-300 text-xs font-bold text-slate-800 hover:bg-slate-100 flex items-center gap-1.5 cursor-pointer"
                 >
                   {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
                   <span>{copied ? t(lang, 'copied') : t(lang, 'copyCode')}</span>
@@ -261,7 +275,7 @@ export const FriendLobbyOverlay: React.FC<FriendLobbyModalProps> = ({
                     <button
                       key={m.id}
                       onClick={() => onSelectMap(m.id)}
-                      className={`p-2.5 rounded-xl border text-xs font-bold transition ${
+                      className={`p-2.5 rounded-xl border text-xs font-bold transition cursor-pointer ${
                         room.mapId === m.id
                           ? 'bg-blue-50 border-blue-500 text-blue-800'
                           : 'bg-white border-slate-200 text-slate-600'
@@ -360,7 +374,8 @@ export const BattleResultModal: React.FC<BattleResultModalProps> = ({
             {result.won ? t(lang, 'victory') : t(lang, 'defeat')}
           </h2>
           <p className="text-sm text-slate-500 mt-1 tabular-nums">
-            {result.captured} states captured · {result.eliminated} troops defeated · {result.durationSec}s
+            {result.captured} districts captured · {result.eliminated} forces defeated ·{' '}
+            {result.durationSec}s
           </p>
         </div>
 
@@ -401,7 +416,7 @@ export const BattleResultModal: React.FC<BattleResultModalProps> = ({
 
           <button
             onClick={onBackToMap}
-            className="w-full py-2.5 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100 transition"
+            className="w-full py-2.5 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100 transition cursor-pointer"
           >
             {t(lang, 'backToMap')}
           </button>
@@ -433,13 +448,13 @@ export const ExitConfirmModal: React.FC<ExitConfirmModalProps> = ({
         <div className="grid grid-cols-2 gap-3 pt-2">
           <button
             onClick={onStay}
-            className="py-2.5 px-4 rounded-xl bg-slate-900 text-white font-bold text-sm hover:bg-slate-800 transition"
+            className="py-2.5 px-4 rounded-xl bg-slate-900 text-white font-bold text-sm hover:bg-slate-800 transition cursor-pointer"
           >
             {t(lang, 'stay')}
           </button>
           <button
             onClick={onLeave}
-            className="py-2.5 px-4 rounded-xl border border-red-200 bg-red-50 text-red-700 font-bold text-sm hover:bg-red-100 transition"
+            className="py-2.5 px-4 rounded-xl border border-red-200 bg-red-50 text-red-700 font-bold text-sm hover:bg-red-100 transition cursor-pointer"
           >
             {t(lang, 'leave')}
           </button>

@@ -1,6 +1,6 @@
 import React from 'react';
 import { CAMPAIGN_MAPS, PAN_INDIA_HUB_POLYGONS } from '../data/indianMaps';
-import { getFactionPalettes } from '../data/indianProfiles';
+import { getDistrictSymbolGlyph, getFactionPalettes } from '../data/indianProfiles';
 import { FestiveEventId, PlayerProfile } from '../types/game';
 
 interface IndiaHubMapProps {
@@ -13,21 +13,56 @@ const LEVEL_STATE_MAPPING: Record<number, string[]> = {
   1: ['kerala', 'tamilnadu'],
   2: ['karnataka', 'andhra', 'telangana', 'maharashtra'],
   3: ['gujarat', 'rajasthan'],
-  4: ['punjab_hp', 'jk', 'up'],
-  5: ['bihar', 'bengal', 'odisha', 'assam_ne'],
-  6: ['mp'],
+  4: ['punjab_hp', 'jk_ladakh', 'up_uk'],
+  5: ['bihar_jh', 'bengal', 'odisha', 'northeast'],
+  6: ['mp_cg'],
 };
 
 const LEVEL_PIN_POSITIONS: Record<number, { x: number; y: number }> = {
-  1: { x: 345, y: 868 },
-  2: { x: 325, y: 660 },
+  1: { x: 345, y: 874 },
+  2: { x: 318, y: 660 },
   3: { x: 205, y: 440 },
-  4: { x: 390, y: 295 },
-  5: { x: 635, y: 420 },
-  6: { x: 380, y: 470 },
+  4: { x: 375, y: 268 },
+  5: { x: 615, y: 422 },
+  6: { x: 378, y: 472 },
 };
 
+function getPolygonIdForState(stateName: string): string {
+  const s = stateName.toLowerCase();
+  if (s.includes('jammu') || s.includes('ladakh')) return 'jk_ladakh';
+  if (s.includes('punjab') || s.includes('himachal') || s.includes('chandigarh')) return 'punjab_hp';
+  if (s.includes('uttar') || s.includes('delhi') || s.includes('haryana')) return 'up_uk';
+  if (s.includes('rajasthan')) return 'rajasthan';
+  if (s.includes('gujarat') || s.includes('daman') || s.includes('dadra')) return 'gujarat';
+  if (s.includes('madhya') || s.includes('chhattisgarh')) return 'mp_cg';
+  if (s.includes('bihar') || s.includes('jharkhand')) return 'bihar_jh';
+  if (s.includes('bengal') || s.includes('sikkim')) return 'bengal';
+  if (
+    s.includes('assam') ||
+    s.includes('arunachal') ||
+    s.includes('manipur') ||
+    s.includes('meghalaya') ||
+    s.includes('mizoram') ||
+    s.includes('nagaland') ||
+    s.includes('tripura')
+  ) {
+    return 'northeast';
+  }
+  if (s.includes('odisha')) return 'odisha';
+  if (s.includes('maharashtra')) return 'maharashtra';
+  if (s.includes('telangana')) return 'telangana';
+  if (s.includes('karnataka') || s.includes('goa')) return 'karnataka';
+  if (s.includes('andhra')) return 'andhra';
+  if (s.includes('kerala') || s.includes('lakshadweep')) return 'kerala';
+  if (s.includes('tamil') || s.includes('puducherry') || s.includes('andaman')) return 'tamilnadu';
+  return 'kerala';
+}
+
 function getFestivalTint(festival: FestiveEventId): string {
+  if (festival === 'EID') return '#059669';
+  if (festival === 'CHRISTMAS') return '#DC2626';
+  if (festival === 'GURPURAB') return '#D97706';
+  if (festival === 'BUDDHA_PURNIMA') return '#2563EB';
   if (festival === 'DIWALI') return '#F59E0B';
   if (festival === 'HOLI') return '#EC4899';
   if (festival === 'HARVEST') return '#10B981';
@@ -39,54 +74,169 @@ export const IndiaHubMap: React.FC<IndiaHubMapProps> = ({
   selectedLevel,
   onSelectLevel,
 }) => {
-  const palettes = getFactionPalettes(profile.playerColorKey);
+  const palettes = getFactionPalettes(profile);
   const playerColor = palettes.player.baseHex;
   const playerLight = palettes.player.lightHex;
   const rivalColor = palettes.rival_1.baseHex;
   const festivalColor = getFestivalTint(profile.activeFestival);
+  const homePolygonId = getPolygonIdForState(profile.stateName);
+  const homeSymbolGlyph = getDistrictSymbolGlyph(profile.districtSymbol);
 
   const getPolygonFill = (stateId: string): string => {
+    if (stateId === homePolygonId) return playerColor;
     for (let lvl = 1; lvl <= 6; lvl++) {
       if (LEVEL_STATE_MAPPING[lvl]?.includes(stateId)) {
         if (lvl < profile.levelUnlocked) return playerLight;
         if (lvl === selectedLevel) return playerColor;
         if (lvl === profile.levelUnlocked) return rivalColor;
-        return '#94A3B8';
+        return '#CBD5E1';
       }
     }
-    return '#94A3B8';
+    return '#CBD5E1';
   };
 
+  const homePoly = PAN_INDIA_HUB_POLYGONS.find((p) => p.id === homePolygonId);
+  const isIslandState =
+    profile.stateName.includes('Andaman') || profile.stateName.includes('Lakshadweep');
+  const homePin = profile.stateName.includes('Andaman')
+    ? { x: 642, y: 805 }
+    : profile.stateName.includes('Lakshadweep')
+      ? { x: 185, y: 865 }
+      : homePoly?.center ?? { x: 298, y: 874 };
+
   return (
-    <div className="relative w-full h-full flex items-center justify-center p-2 sm:p-4">
+    <div className="relative w-full h-full flex items-center justify-center p-1 sm:p-3">
       <svg
-        viewBox="40 20 760 940"
-        className="w-full h-full max-h-[620px] drop-shadow-[0_12px_20px_rgba(15,23,42,0.12)]"
+        viewBox="40 20 760 950"
+        className="w-full h-full max-h-[600px] drop-shadow-[0_12px_20px_rgba(15,23,42,0.12)]"
         role="img"
-        aria-label="Map of India campaign regions"
+        aria-label="Map of India regions and selected starting district"
       >
         <defs>
           <radialGradient id="festiveGlow" cx="50%" cy="50%" r="50%">
-            <stop offset="0%" stopColor={festivalColor} stopOpacity="0.22" />
+            <stop offset="0%" stopColor={festivalColor} stopOpacity="0.18" />
             <stop offset="100%" stopColor={festivalColor} stopOpacity="0" />
           </radialGradient>
         </defs>
+
+        {/* Subtle Cartographic Sea Backdrop */}
+        <rect x="40" y="20" width="760" height="950" rx="28" fill="#E8F0F7" />
 
         {profile.activeFestival !== 'NONE' && (
           <circle cx="410" cy="490" r="380" fill="url(#festiveGlow)" />
         )}
 
+        {/* Maritime Region Labels */}
+        <text
+          x="130"
+          y="750"
+          textAnchor="middle"
+          className="pointer-events-none select-none fill-sky-800/35 font-bold uppercase tracking-widest"
+          style={{ fontSize: '11px', fontFamily: 'Plus Jakarta Sans, sans-serif' }}
+        >
+          Arabian Sea
+        </text>
+        <text
+          x="615"
+          y="725"
+          textAnchor="middle"
+          className="pointer-events-none select-none fill-sky-800/35 font-bold uppercase tracking-widest"
+          style={{ fontSize: '11px', fontFamily: 'Plus Jakarta Sans, sans-serif' }}
+        >
+          Bay of Bengal
+        </text>
+        <text
+          x="400"
+          y="958"
+          textAnchor="middle"
+          className="pointer-events-none select-none fill-sky-800/35 font-bold uppercase tracking-widest"
+          style={{ fontSize: '10px', fontFamily: 'Plus Jakarta Sans, sans-serif' }}
+        >
+          Indian Ocean
+        </text>
+
+        {/* Subtle Sri Lanka Geographical Context */}
+        <polygon
+          points="440,892 465,910 462,944 438,948 426,918"
+          fill="#DDE5EE"
+          stroke="#CBD5E1"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+
+        {/* Lakshadweep Island Cluster */}
+        <g>
+          {[
+            { cx: 175, cy: 842, r: 5 },
+            { cx: 188, cy: 862, r: 6 },
+            { cx: 182, cy: 886, r: 5 },
+          ].map((isl, idx) => (
+            <circle
+              key={idx}
+              cx={isl.cx}
+              cy={isl.cy}
+              r={isl.r}
+              fill={profile.stateName === 'Lakshadweep' ? playerColor : '#94A3B8'}
+              stroke="#FFFFFF"
+              strokeWidth="1.5"
+            />
+          ))}
+          <text
+            x="178"
+            y="905"
+            textAnchor="middle"
+            className="pointer-events-none select-none fill-slate-600/70 font-semibold"
+            style={{ fontSize: '9px' }}
+          >
+            Lakshadweep
+          </text>
+        </g>
+
+        {/* Andaman & Nicobar Islands Cluster */}
+        <g>
+          {[
+            { cx: 636, cy: 760, rx: 6, ry: 15 },
+            { cx: 642, cy: 800, rx: 7, ry: 18 },
+            { cx: 648, cy: 842, rx: 5, ry: 12 },
+            { cx: 656, cy: 874, rx: 6, ry: 11 },
+          ].map((isl, idx) => (
+            <ellipse
+              key={idx}
+              cx={isl.cx}
+              cy={isl.cy}
+              rx={isl.rx}
+              ry={isl.ry}
+              fill={
+                profile.stateName.includes('Andaman') ? playerColor : '#94A3B8'
+              }
+              stroke="#FFFFFF"
+              strokeWidth="1.5"
+            />
+          ))}
+          <text
+            x="646"
+            y="902"
+            textAnchor="middle"
+            className="pointer-events-none select-none fill-slate-600/70 font-semibold"
+            style={{ fontSize: '9px' }}
+          >
+            Andaman & Nicobar
+          </text>
+        </g>
+
         {/* Partitioned Indian States */}
         {PAN_INDIA_HUB_POLYGONS.map((st) => {
           const pts = st.polygon.map((p) => `${p.x},${p.y}`).join(' ');
           const fill = getPolygonFill(st.id);
+          const isHomeState = st.id === homePolygonId && !isIslandState;
+
           return (
             <g key={st.id}>
               <polygon
                 points={pts}
                 fill={fill}
-                stroke="#FFFFFF"
-                strokeWidth="3"
+                stroke={isHomeState ? '#0F172A' : '#FFFFFF'}
+                strokeWidth={isHomeState ? '3.6' : '2.8'}
                 strokeLinejoin="round"
                 className="transition-colors duration-300"
               />
@@ -94,8 +244,8 @@ export const IndiaHubMap: React.FC<IndiaHubMapProps> = ({
                 x={st.center.x}
                 y={st.center.y + 4}
                 textAnchor="middle"
-                className="pointer-events-none select-none fill-slate-900/60 font-semibold"
-                style={{ fontSize: '12px', fontFamily: 'Plus Jakarta Sans, sans-serif' }}
+                className="pointer-events-none select-none fill-slate-900/75 font-bold"
+                style={{ fontSize: '11px', fontFamily: 'Plus Jakarta Sans, sans-serif' }}
               >
                 {st.label}
               </text>
@@ -120,7 +270,7 @@ export const IndiaHubMap: React.FC<IndiaHubMapProps> = ({
             >
               {isSelected && (
                 <circle
-                  r="30"
+                  r="28"
                   fill="none"
                   stroke="#0F172A"
                   strokeWidth="3"
@@ -128,7 +278,7 @@ export const IndiaHubMap: React.FC<IndiaHubMapProps> = ({
                 />
               )}
               <circle
-                r="22"
+                r="20"
                 fill={
                   isSelected
                     ? '#0F172A'
@@ -139,19 +289,54 @@ export const IndiaHubMap: React.FC<IndiaHubMapProps> = ({
                         : '#64748B'
                 }
                 stroke="#FFFFFF"
-                strokeWidth="3.5"
+                strokeWidth="3.2"
               />
               <text
                 y="6"
                 textAnchor="middle"
                 fill="#FFFFFF"
-                style={{ fontSize: '16px', fontWeight: 800, fontFamily: 'Outfit, sans-serif' }}
+                style={{ fontSize: '15px', fontWeight: 800, fontFamily: 'Outfit, sans-serif' }}
               >
                 {m.levelNumber}
               </text>
             </g>
           );
         })}
+
+        {/* User Selected Home District Emblem Marker */}
+        <g transform={`translate(${homePin.x}, ${homePin.y - 30})`} className="pointer-events-none">
+          <circle
+            r="17"
+            fill={palettes.player.darkHex}
+            stroke="#FFFFFF"
+            strokeWidth="2.8"
+          />
+          <text
+            y="6"
+            textAnchor="middle"
+            fill="#FFFFFF"
+            style={{ fontSize: '16px', fontWeight: 700 }}
+          >
+            {homeSymbolGlyph}
+          </text>
+          <rect
+            x="-76"
+            y="-40"
+            width="152"
+            height="20"
+            rx="6"
+            fill="#0F172A"
+            fillOpacity="0.88"
+          />
+          <text
+            y="-26"
+            textAnchor="middle"
+            fill="#FFFFFF"
+            style={{ fontSize: '10px', fontWeight: 700, fontFamily: 'Plus Jakarta Sans, sans-serif' }}
+          >
+            {profile.districtName.slice(0, 22)}
+          </text>
+        </g>
       </svg>
     </div>
   );

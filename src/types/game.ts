@@ -13,11 +13,76 @@ export type IndianRegionId =
   | 'CENTRAL'
   | 'NORTHEAST';
 
-export type FestiveEventId = 'NONE' | 'DIWALI' | 'HOLI' | 'HARVEST';
+export type FestiveEventId =
+  | 'NONE'
+  | 'EID'
+  | 'CHRISTMAS'
+  | 'GURPURAB'
+  | 'BUDDHA_PURNIMA'
+  | 'DIWALI'
+  | 'HOLI'
+  | 'HARVEST';
 
 export type FactionId = 'neutral' | 'player' | 'rival_1' | 'rival_2' | 'rival_3';
 
 export type EmblemType = 'PEACOCK' | 'LION' | 'TIGER' | 'ELEPHANT' | 'FORT';
+
+export type DistrictSymbolId =
+  | 'STAR'
+  | 'CRESCENT'
+  | 'OM'
+  | 'CROSS'
+  | 'KHANDA'
+  | 'DHARMA_WHEEL'
+  | 'PEACE_DOVE'
+  | 'DIYA'
+  | 'HAMMER_SICKLE'
+  | 'HAND_PALM'
+  | 'LOTUS'
+  | 'ELEPHANT_PARTY'
+  | 'BICYCLE'
+  | 'RISING_SUN'
+  | 'TWO_LEAVES'
+  | 'BROOM'
+  | 'CROWN'
+  | 'SHIELD';
+
+export type BulletCategory =
+  | 'BULLET'
+  | 'MISSILE'
+  | 'SOLDIERS'
+  | 'PILGRIMS'
+  | 'FOLLOWERS'
+  | 'MONEY'
+  | 'PEACE_ENVOYS';
+
+export type BulletSymbolId =
+  | 'DART'
+  | 'BULLET_ROUND'
+  | 'MISSILE_ROCKET'
+  | 'SOLDIER_HELMET'
+  | 'PILGRIM_WALKER'
+  | 'FOLLOWER_BADGE'
+  | 'MONEY_COIN'
+  | 'STAR_SHOT'
+  | 'CRESCENT_SHOT'
+  | 'HEART_PULSE'
+  | 'PEACE_WING'
+  | 'LIGHTNING_BOLT';
+
+export type ForeignAidTargetMode = 'SELECTED' | 'ALL_CONQUERED';
+
+export type PlayerColorKey =
+  | 'PEACOCK_BLUE'
+  | 'EMERALD_GREEN'
+  | 'SAFFRON_ORANGE'
+  | 'CRIMSON_RED'
+  | 'ROYAL_PURPLE'
+  | 'TEAL_LAGOON'
+  | 'ROSE_MAGENTA'
+  | 'AMBER_GOLD'
+  | 'INDIGO_NAVY'
+  | 'CHARCOAL_SLATE';
 
 export type ProjectileStyle = 'GARUDA_DART' | 'SURYA_ORB' | 'CRESCENT_WAVE' | 'SPEAR_NODE';
 
@@ -37,6 +102,9 @@ export interface FactionPalette {
   darkHex: string;
   strokeHex: string;
   emblem: EmblemType;
+  districtSymbol: DistrictSymbolId;
+  bulletSymbol: BulletSymbolId;
+  bulletColorHex: string;
   projectile: ProjectileStyle;
 }
 
@@ -69,7 +137,7 @@ export interface MapDefinition {
   fallbackName: string;
   regionLabel: string;
   difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'ARENA';
-  mode: 'CAMPAIGN' | 'PVP_ARENA' | 'FESTIVE';
+  mode: 'CAMPAIGN' | 'PVP_ARENA' | 'FESTIVE' | 'STATE_BATTLE';
   viewBox: { width: number; height: number };
   nodes: MapNodeTemplate[];
   hazards: HazardZoneTemplate[];
@@ -149,6 +217,17 @@ export interface ParticleBurst {
   maxLife: number;
 }
 
+export interface ParachuteDrop {
+  id: string;
+  ownerId: FactionId;
+  targetNodeId: string;
+  targetPoint: Point;
+  startY: number;
+  progress: number; // 0..1
+  bonusAmount: number;
+  landed: boolean;
+}
+
 export interface AirdropPlane {
   id: string;
   ownerId: FactionId;
@@ -157,6 +236,16 @@ export interface AirdropPlane {
   progress: number;
   targetNodeIds: string[];
   droppedNodeIds: string[];
+  bonusPerNode: number;
+}
+
+export interface FloatingText {
+  id: string;
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  createdAt: number;
 }
 
 export interface FloatingEmote {
@@ -172,9 +261,13 @@ export interface MatchParticipant {
   factionId: FactionId;
   displayName: string;
   stateName: string;
+  districtName?: string;
   regionId: IndianRegionId;
   avatarInitials: string;
   avatarBg: string;
+  districtSymbol: DistrictSymbolId;
+  bulletSymbol: BulletSymbolId;
+  bulletColorHex: string;
   mmr: number;
   stars: number;
   equippedAbility: ActiveAbilityType;
@@ -219,9 +312,15 @@ export interface QuestItem {
 export interface PlayerProfile {
   displayName: string;
   stateName: string;
+  districtName: string;
   regionId: IndianRegionId;
   language: LanguageCode;
-  playerColorKey: 'PEACOCK_BLUE' | 'SAFFRON_GOLD' | 'CRIMSON_RED' | 'EMERALD_TEAL';
+  playerColorKey: PlayerColorKey;
+  districtSymbol: DistrictSymbolId;
+  bulletCategory: BulletCategory;
+  bulletSymbol: BulletSymbolId;
+  bulletColorHex: string; // 'MATCH_DISTRICT' or hex string
+  foreignAidTargetMode: ForeignAidTargetMode;
   levelUnlocked: number;
   mmr: number;
   stars: number;

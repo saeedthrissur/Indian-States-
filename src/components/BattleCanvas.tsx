@@ -1,15 +1,20 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ChevronLeft,
   MessageCircle,
   Plane,
   Shield,
-  Zap,
   Volume2,
   VolumeX,
+  Zap,
 } from 'lucide-react';
 import { t } from '../data/i18n';
-import { getFactionPalettes, INDIAN_GENERALS } from '../data/indianProfiles';
+import {
+  getBulletSymbolGlyph,
+  getDistrictSymbolGlyph,
+  getFactionPalettes,
+  INDIAN_GENERALS,
+} from '../data/indianProfiles';
 import {
   BattleSimulationState,
   dispatchFromNodes,
@@ -26,6 +31,8 @@ import {
   EmoteType,
   FactionId,
   FactionPalette,
+  FestiveEventId,
+  ForeignAidTargetMode,
   PlayerProfile,
   Point,
   PolygonMapNode,
@@ -35,6 +42,7 @@ interface BattleCanvasProps {
   initialState: BattleSimulationState;
   profile: PlayerProfile;
   onToggleAudio: () => void;
+  onChangeForeignAidMode?: (mode: ForeignAidTargetMode) => void;
   onRequestExit: () => void;
   onBattleComplete: (result: {
     won: boolean;
@@ -63,10 +71,22 @@ function mixHexWithWhite(hex: string, amount: number): string {
   return `rgb(${nr}, ${ng}, ${nb})`;
 }
 
+function getFestivalBg(festival: FestiveEventId): string {
+  if (festival === 'EID') return '#E7F0EC';
+  if (festival === 'CHRISTMAS') return '#ECF0F3';
+  if (festival === 'GURPURAB') return '#EFECE4';
+  if (festival === 'BUDDHA_PURNIMA') return '#E8EEF6';
+  if (festival === 'DIWALI') return '#ECE9E2';
+  if (festival === 'HOLI') return '#EDEBF2';
+  if (festival === 'HARVEST') return '#E8EFEA';
+  return '#E9EDF2';
+}
+
 export const BattleCanvas: React.FC<BattleCanvasProps> = ({
   initialState,
   profile,
   onToggleAudio,
+  onChangeForeignAidMode,
   onRequestExit,
   onBattleComplete,
 }) => {
@@ -75,23 +95,30 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
   const simRef = useRef<BattleSimulationState>(initialState);
   const finishedRef = useRef(false);
 
-  // Drag interaction state stored in refs for zero-latency 60fps pointer tracking
+  // Drag & tap interaction state stored in refs for zero-latency 60fps pointer tracking
   const dragRef = useRef<{
     active: boolean;
+    startNodeId: string | null;
+    startVirtual: Point;
     queuedSourceIds: string[];
     pointerVirtual: Point;
     hoverTargetId: string | null;
+    movedDistance: number;
   }>({
     active: false,
+    startNodeId: null,
+    startVirtual: { x: 0, y: 0 },
     queuedSourceIds: [],
     pointerVirtual: { x: 0, y: 0 },
     hoverTargetId: null,
+    movedDistance: 0,
   });
 
-  // Lightweight React HUD snapshots updated at ~10fps
+  // Lightweight React HUD snapshots updated at ~8fps
   const [hudState, setHudState] = useState<{
     dominance: Array<{ factionId: FactionId; pct: number; color: string }>;
     abilityCharge: number;
+    selectedDistrictLabel: string | null;
     rivalCharges: Array<{
       factionId: FactionId;
       name: string;
@@ -103,7 +130,8 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
     speedActive: boolean;
   }>({
     dominance: [],
-    abilityCharge: 0.35,
+    abilityCharge: 0.4,
+    selectedDistrictLabel: null,
     rivalCharges: [],
     showTutorialHint: initialState.map.levelNumber <= 2,
     speedActive: false,
@@ -111,11 +139,15 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
 
   const [emoteMenuOpen, setEmoteMenuOpen] = useState(false);
 
-  const palettes = getFactionPalettes(profile.playerColorKey);
+  const palettes = useMemo(
+    () => getFactionPalettes(profile, initialState.participants),
+    [profile, initialState.participants]
+  );
+
   const general =
     INDIAN_GENERALS.find((g) => g.id === profile.equippedGeneralId) ?? INDIAN_GENERALS[0];
 
-  // Register incoming live multiplayer commands if this is an online friend / regional match
+  // Register incoming live multiplayer commands if this is an online match
   useEffect(() => {
     if (!initialState.isOnlineMultiplayer) return;
     multiplayerClient.setListeners({
@@ -143,7 +175,7 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
       const vh = simRef.current.map.viewBox.height;
       const padX = 24;
       const padTop = 74;
-      const padBottom = 86;
+      const padBottom = 88;
       const availW = Math.max(100, canvasWidth - padX * 2);
       const availH = Math.max(100, canvasHeight - padTop - padBottom);
       const scale = Math.min(availW / vw, availH / vh);
@@ -166,11 +198,25 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
       ctx: CanvasRenderingContext2D,
       node: PolygonMapNode,
       palette: FactionPalette,
-      elapsedSec: number
+      elapsedSec: number,
+      isSelected: boolean
     ) => {
       const { x, y } = node.center;
       ctx.save();
       ctx.translate(x, y - 4);
+
+      // Selected District Ring (for Foreign Aid targeting & tap-to-dispatch)
+      if (isSelected && node.ownerId === simRef.current.localFactionId) {
+        const pulse = 29 + Math.sin(elapsedSec * 5) * 1.8;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, pulse, 0, Math.PI * 2);
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        ctx.restore();
+      }
 
       // Shield glow ring if fortified
       if (node.shieldUntil > elapsedSec) {
@@ -199,7 +245,9 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
         ctx.stroke();
 
         // Rotating turret barrel
-        const hazard = simRef.current.hazards.find((h) => h.associatedNodeId === node.id && h.type === 'RADAR_TURRET');
+        const hazard = simRef.current.hazards.find(
+          (h) => h.associatedNodeId === node.id && h.type === 'RADAR_TURRET'
+        );
         const angle = hazard ? hazard.scanAngle : 0;
         ctx.rotate(angle);
         ctx.fillStyle = '#FFFFFF';
@@ -224,69 +272,38 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
         return;
       }
 
-      // Owned Base Citadel Emblem
+      // Owned District Citadel Badge displaying the faction's chosen District Symbol
+      ctx.beginPath();
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
       ctx.fillStyle = palette.darkHex;
+      ctx.fill();
+      ctx.lineWidth = 2.4;
       ctx.strokeStyle = '#FFFFFF';
-      ctx.lineWidth = 1.6;
+      ctx.stroke();
 
-      if (palette.emblem === 'PEACOCK') {
-        // Stylized Indian Peacock / Garuda Wing Emblem
-        ctx.beginPath();
-        ctx.moveTo(0, -16);
-        ctx.lineTo(6, -6);
-        ctx.lineTo(17, -11);
-        ctx.lineTo(11, 4);
-        ctx.lineTo(0, 15);
-        ctx.lineTo(-11, 4);
-        ctx.lineTo(-17, -11);
-        ctx.lineTo(-6, -6);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else if (palette.emblem === 'LION') {
-        // Ashoka Lion Crown Shield
-        ctx.beginPath();
-        ctx.moveTo(-13, -10);
-        ctx.lineTo(-6, -4);
-        ctx.lineTo(0, -15);
-        ctx.lineTo(6, -4);
-        ctx.lineTo(13, -10);
-        ctx.lineTo(11, 8);
-        ctx.lineTo(0, 15);
-        ctx.lineTo(-11, 8);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else if (palette.emblem === 'TIGER') {
-        // Bengal Tiger Chevron Diamond
-        ctx.beginPath();
-        ctx.moveTo(0, -15);
-        ctx.lineTo(15, -2);
-        ctx.lineTo(8, 14);
-        ctx.lineTo(0, 8);
-        ctx.lineTo(-8, 14);
-        ctx.lineTo(-15, -2);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else {
-        // Royal Elephant Bastion Circle
-        ctx.beginPath();
-        ctx.arc(0, 0, 14.5, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-        ctx.beginPath();
-        ctx.arc(0, 0, 6, 0, Math.PI * 2);
-        ctx.fillStyle = palette.lightHex;
-        ctx.fill();
-      }
+      const symbolGlyph = getDistrictSymbolGlyph(palette.districtSymbol);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 17px "Plus Jakarta Sans", "Segoe UI Symbol", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(symbolGlyph, 0, 1);
 
-      // Diwali Diya Golden Halo on owned fortresses
-      if (simRef.current.festival === 'DIWALI') {
+      // Subtle festive halo for Diwali / Eid / Christmas / Gurpurab
+      if (
+        simRef.current.festival === 'DIWALI' ||
+        simRef.current.festival === 'EID' ||
+        simRef.current.festival === 'GURPURAB' ||
+        simRef.current.festival === 'CHRISTMAS'
+      ) {
         const pulse = 0.65 + 0.35 * Math.sin(elapsedSec * 5 + x);
         ctx.beginPath();
-        ctx.arc(0, -18, 3.2 * pulse, 0, Math.PI * 2);
-        ctx.fillStyle = '#FDE047';
+        ctx.arc(0, -21, 3.2 * pulse, 0, Math.PI * 2);
+        ctx.fillStyle =
+          simRef.current.festival === 'EID'
+            ? '#34D399'
+            : simRef.current.festival === 'CHRISTMAS'
+              ? '#F87171'
+              : '#FDE047';
         ctx.fill();
       }
 
@@ -344,14 +361,8 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
           ctx.save();
           ctx.scale(dpr, dpr);
 
-          // 1. Clean cartographic sea backdrop (subtle festive warmth for Diwali/Holi)
-          const bgFill =
-            state.festival === 'DIWALI'
-              ? '#ECE9E2'
-              : state.festival === 'HOLI'
-                ? '#EDEBF2'
-                : '#E9EDF2';
-          ctx.fillStyle = bgFill;
+          // 1. Clean cartographic sea backdrop
+          ctx.fillStyle = getFestivalBg(state.festival);
           ctx.fillRect(0, 0, cw, ch);
 
           // Subtle cartographic grid lines
@@ -374,7 +385,7 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
           ctx.translate(offsetX, offsetY);
           ctx.scale(scale, scale);
 
-          // 2. Soft drop shadow beneath the entire Indian territory landmass
+          // 2. Soft drop shadow beneath the territory landmass
           ctx.save();
           ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
           ctx.shadowBlur = 18;
@@ -394,7 +405,6 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
             if (node.ownerId === 'neutral') {
               ctx.fillStyle = pal.baseHex;
             } else {
-              // More troops = richer, deeper color; low troops = lighter pastel tone
               const strengthRatio = Math.min(1, node.troopCount / Math.max(40, node.maxNativeCap));
               const lightenAmt = (1 - strengthRatio) * 0.42;
               ctx.fillStyle = mixHexWithWhite(pal.baseHex, lightenAmt);
@@ -406,21 +416,24 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
               ctx.fill();
             }
 
-            // Crisp State.io white territory borders
+            // Crisp white territory borders
             ctx.strokeStyle = '#FFFFFF';
             ctx.lineWidth = 2.6;
             ctx.lineJoin = 'round';
             ctx.stroke();
 
-            // Subtle state name watermark below garrison
-            ctx.fillStyle =
-              node.ownerId === 'neutral' ? 'rgba(30,41,59,0.52)' : 'rgba(15,23,42,0.58)';
-            ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+            // Clear district name pill-free label below garrison
+            ctx.font = '700 11.5px "Plus Jakarta Sans", sans-serif';
             ctx.textAlign = 'center';
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+            ctx.strokeText(node.label, node.center.x, node.center.y + 42);
+            ctx.fillStyle =
+              node.ownerId === 'neutral' ? 'rgba(30,41,59,0.72)' : 'rgba(15,23,42,0.86)';
             ctx.fillText(node.label, node.center.x, node.center.y + 42);
           }
 
-          // 4. Slow-Moving Viscous Fields (Down-Arrow Decals) & Radar Turret Perimeters
+          // 4. Slow-Moving Viscous Fields & Radar Turret Perimeters
           for (const zone of state.hazards) {
             if (zone.type === 'SLOW_FIELD') {
               ctx.save();
@@ -434,7 +447,6 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
               ctx.stroke();
               ctx.setLineDash([]);
 
-              // Clip & draw down-arrow grid inside slow field
               ctx.clip();
               ctx.fillStyle = 'rgba(185, 28, 28, 0.34)';
               const scrollY = (state.elapsedSec * 22) % 28;
@@ -472,7 +484,6 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
               ctx.stroke();
               ctx.setLineDash([]);
 
-              // Subtle rotating radar sweep beam
               ctx.beginPath();
               ctx.moveTo(zone.center.x, zone.center.y);
               ctx.arc(
@@ -504,14 +515,12 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
               const src = state.nodes.find((n) => n.id === srcId);
               if (!src) continue;
 
-              // Queued origin ring
               ctx.beginPath();
               ctx.arc(src.center.x, src.center.y - 4, 28, 0, Math.PI * 2);
               ctx.strokeStyle = '#FFFFFF';
               ctx.lineWidth = 4;
               ctx.stroke();
 
-              // Thick translucent command vector arrow
               const dx = endPt.x - src.center.x;
               const dy = endPt.y - src.center.y;
               const dist = Math.hypot(dx, dy);
@@ -527,7 +536,6 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
                 ctx.lineTo(endPt.x - Math.cos(ang) * 16, endPt.y - Math.sin(ang) * 16);
                 ctx.stroke();
 
-                // Arrowhead
                 ctx.translate(endPt.x, endPt.y);
                 ctx.rotate(ang);
                 ctx.fillStyle = playerPal.darkHex;
@@ -541,7 +549,6 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
               }
             }
 
-            // Target highlight halo
             if (targetNode && !dragRef.current.queuedSourceIds.includes(targetNode.id)) {
               ctx.beginPath();
               ctx.arc(targetNode.center.x, targetNode.center.y - 4, 34, 0, Math.PI * 2);
@@ -557,59 +564,47 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
             }
           }
 
-          // 6. Active Marching Troop Units (Distinct Indian Faction Projectile Silhouettes)
+          // 6. Active Marching Units (Rendered with Player & Rival Custom Bullet Symbol & Color)
           for (const u of state.units) {
             const pal = palettes[u.ownerId];
+            const glyph = getBulletSymbolGlyph(pal.bulletSymbol);
+            const directional =
+              pal.bulletSymbol === 'DART' || pal.bulletSymbol === 'MISSILE_ROCKET';
+
             ctx.save();
             ctx.translate(u.position.x, u.position.y);
-            ctx.rotate(u.angle);
-
-            if (pal.projectile === 'GARUDA_DART') {
-              ctx.fillStyle = pal.darkHex;
-              ctx.strokeStyle = '#FFFFFF';
-              ctx.lineWidth = 1.1;
-              ctx.beginPath();
-              ctx.moveTo(7.5, 0);
-              ctx.lineTo(-5.5, -5.5);
-              ctx.lineTo(-2.5, 0);
-              ctx.lineTo(-5.5, 5.5);
-              ctx.closePath();
-              ctx.fill();
-              ctx.stroke();
-            } else if (pal.projectile === 'CRESCENT_WAVE') {
-              ctx.fillStyle = pal.darkHex;
-              ctx.beginPath();
-              ctx.arc(0, 0, 5.5, -1.1, 1.1);
-              ctx.arc(-2.2, 0, 4.2, 1.1, -1.1, true);
-              ctx.closePath();
-              ctx.fill();
-            } else if (pal.projectile === 'SURYA_ORB') {
-              ctx.fillStyle = pal.darkHex;
-              ctx.beginPath();
-              ctx.arc(0, 0, 4.8, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.fillStyle = '#FEF08A';
-              ctx.beginPath();
-              ctx.arc(1, 0, 2.1, 0, Math.PI * 2);
-              ctx.fill();
-            } else {
-              ctx.fillStyle = pal.darkHex;
-              ctx.strokeStyle = '#FFFFFF';
-              ctx.lineWidth = 1.2;
-              ctx.beginPath();
-              ctx.arc(0, 0, 5, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.stroke();
+            if (directional) {
+              ctx.rotate(u.angle);
             }
+
+            // Crisp contrast halo dot
+            ctx.beginPath();
+            ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.fill();
+            ctx.lineWidth = 1.6;
+            ctx.strokeStyle = pal.bulletColorHex;
+            ctx.stroke();
+
+            // Unit / Bullet symbol
+            ctx.fillStyle = pal.bulletColorHex;
+            ctx.font = '800 12px "Plus Jakarta Sans", "Segoe UI Emoji", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(glyph, 0, 0.5);
 
             // Speed surge wind streak
             if (state.speedSurgeUntil[u.ownerId] > state.elapsedSec) {
-              ctx.strokeStyle = 'rgba(255,255,255,0.75)';
-              ctx.lineWidth = 1.5;
+              ctx.save();
+              if (!directional) ctx.rotate(u.angle);
+              ctx.strokeStyle = pal.bulletColorHex;
+              ctx.globalAlpha = 0.7;
+              ctx.lineWidth = 1.6;
               ctx.beginPath();
-              ctx.moveTo(-6, 0);
-              ctx.lineTo(-14, 0);
+              ctx.moveTo(-8, 0);
+              ctx.lineTo(-16, 0);
               ctx.stroke();
+              ctx.restore();
             }
 
             ctx.restore();
@@ -632,20 +627,24 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
           // 8. Node Emblems, Troop Counters, Cap Pause (||) & Boost Badges (↑)
           for (const node of state.nodes) {
             const pal = palettes[node.ownerId];
-            drawEmblem(ctx, node, pal, state.elapsedSec);
+            drawEmblem(
+              ctx,
+              node,
+              pal,
+              state.elapsedSec,
+              state.selectedNodeId === node.id
+            );
 
-            // Troop numeral with crisp contrast outline
             const troopText = formatTroopCount(node.troopCount);
             ctx.font = '800 18px "Outfit", sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.lineWidth = 4;
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
             ctx.strokeText(troopText, node.center.x, node.center.y + 23);
             ctx.fillStyle = '#0F172A';
             ctx.fillText(troopText, node.center.x, node.center.y + 23);
 
-            // Pause symbol (||) when native self-production reaches cap
             if (node.ownerId !== 'neutral' && node.troopCount >= node.maxNativeCap) {
               ctx.fillStyle = '#FFFFFF';
               ctx.fillRect(node.center.x + 15, node.center.y + 5, 11, 11);
@@ -656,7 +655,6 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
               node.ownerId === state.localFactionId &&
               state.boosters.doubleProduction
             ) {
-              // Upward boost chevron badge
               ctx.fillStyle = '#2563EB';
               ctx.beginPath();
               ctx.moveTo(node.center.x + 20, node.center.y + 6);
@@ -667,7 +665,7 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
             }
           }
 
-          // 9. Strategic Airdrop Transport Planes
+          // 9. Foreign Aid Transport Planes
           for (const plane of state.airdrops) {
             const px = plane.start.x + (plane.end.x - plane.start.x) * plane.progress;
             const py = plane.start.y + (plane.end.y - plane.start.y) * plane.progress;
@@ -707,6 +705,63 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
             ctx.restore();
           }
 
+          // 9b. Descending Foreign Aid Parachutes
+          for (const para of state.parachutes) {
+            const pal = palettes[para.ownerId];
+            const curY = para.startY + (para.targetPoint.y - para.startY) * para.progress;
+            const swayX = para.targetPoint.x + Math.sin(para.progress * Math.PI * 3) * 9;
+
+            ctx.save();
+            ctx.translate(swayX, curY);
+
+            // Ground target ring indicator
+            ctx.save();
+            ctx.translate(para.targetPoint.x - swayX, para.targetPoint.y - curY);
+            ctx.beginPath();
+            ctx.arc(0, 0, 22 * (1 - para.progress * 0.4), 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(22, 163, 74, 0.45)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+            ctx.restore();
+
+            // Parachute suspension lines
+            ctx.strokeStyle = '#475569';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(-14, -18);
+            ctx.lineTo(-5, -2);
+            ctx.moveTo(14, -18);
+            ctx.lineTo(5, -2);
+            ctx.moveTo(0, -21);
+            ctx.lineTo(0, -2);
+            ctx.stroke();
+
+            // Parachute canopy dome
+            ctx.beginPath();
+            ctx.arc(0, -18, 15, Math.PI, 0, false);
+            ctx.closePath();
+            ctx.fillStyle = pal.baseHex;
+            ctx.fill();
+            ctx.lineWidth = 2;
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.stroke();
+
+            // Supply crate
+            ctx.fillStyle = '#F59E0B';
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.lineWidth = 1.8;
+            ctx.fillRect(-7, -3, 14, 12);
+            ctx.strokeRect(-7, -3, 14, 12);
+
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '800 10px "Outfit", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('+', 0, 3);
+
+            ctx.restore();
+          }
+
           // 10. Capture & Festive Particle Bursts
           for (const p of state.particles) {
             ctx.save();
@@ -715,6 +770,22 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
             ctx.beginPath();
             ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
             ctx.fill();
+            ctx.restore();
+          }
+
+          // 10b. Floating Aid & Bonus Texts
+          for (const ft of state.floatingTexts) {
+            const age = state.elapsedSec - ft.createdAt;
+            const alpha = age > 1.2 ? Math.max(0, (1.8 - age) / 0.6) : 1;
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            ctx.font = '800 15px "Outfit", sans-serif';
+            ctx.textAlign = 'center';
+            ctx.lineWidth = 3.5;
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.strokeText(ft.text, ft.x, ft.y - age * 22);
+            ctx.fillStyle = ft.color;
+            ctx.fillText(ft.text, ft.x, ft.y - age * 22);
             ctx.restore();
           }
 
@@ -739,7 +810,7 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
             ctx.restore();
           }
 
-          // 12. First-level Guided Drag Hint Animation (disappears after first player capture)
+          // 12. First-level Guided Drag Hint Animation
           if (state.map.levelNumber === 1 && state.stats.playerCaptured === 0) {
             const pNode = state.nodes.find((n) => n.ownerId === state.localFactionId);
             const nNode = state.nodes.find((n) => n.ownerId === 'neutral');
@@ -811,9 +882,14 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
             color: palettes[p.factionId].baseHex,
           }));
 
+        const selNode = state.selectedNodeId
+          ? state.nodes.find((n) => n.id === state.selectedNodeId)
+          : null;
+
         setHudState({
           dominance,
           abilityCharge: state.abilityCharge[state.localFactionId] ?? 0,
+          selectedDistrictLabel: selNode?.label ?? null,
           rivalCharges,
           showTutorialHint: state.map.levelNumber <= 2 && state.stats.playerCaptured < 2,
           speedActive: state.speedSurgeUntil[state.localFactionId] > state.elapsedSec,
@@ -838,7 +914,7 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
     const vh = simRef.current.map.viewBox.height;
     const padX = 24;
     const padTop = 74;
-    const padBottom = 86;
+    const padBottom = 88;
     const availW = Math.max(100, cw - padX * 2);
     const availH = Math.max(100, ch - padTop - padBottom);
     const scale = Math.min(availW / vw, availH / vh);
@@ -857,14 +933,32 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
     if (!pt) return;
 
     const hit = findNodeAtPoint(simRef.current.nodes, pt);
-    if (hit && hit.ownerId === simRef.current.localFactionId) {
+    const localFid = simRef.current.localFactionId;
+
+    if (hit && hit.ownerId === localFid) {
+      simRef.current.selectedNodeId = hit.id;
       dragRef.current = {
         active: true,
+        startNodeId: hit.id,
+        startVirtual: pt,
         queuedSourceIds: [hit.id],
         pointerVirtual: pt,
-        hoverTargetId: null,
+        hoverTargetId: hit.id,
+        movedDistance: 0,
       };
       indianAudio.playSelectNode();
+    } else if (hit && simRef.current.selectedNodeId) {
+      // Tap-target after selecting an owned district
+      const sel = simRef.current.selectedNodeId;
+      if (sel !== hit.id) {
+        const ok = dispatchFromNodes(simRef.current, localFid, [sel], hit.id);
+        if (ok) {
+          indianAudio.playDispatch();
+          if (simRef.current.isOnlineMultiplayer) {
+            multiplayerClient.sendDispatch(localFid, [sel], hit.id);
+          }
+        }
+      }
     }
   };
 
@@ -873,12 +967,15 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
     const pt = toVirtualCoords(e.clientX, e.clientY);
     if (!pt) return;
 
+    dragRef.current.movedDistance = Math.max(
+      dragRef.current.movedDistance,
+      Math.hypot(pt.x - dragRef.current.startVirtual.x, pt.y - dragRef.current.startVirtual.y)
+    );
     dragRef.current.pointerVirtual = pt;
     const hit = findNodeAtPoint(simRef.current.nodes, pt);
 
     if (hit) {
       dragRef.current.hoverTargetId = hit.id;
-      // Multi-base drag chaining: intersect additional friendly states to queue simultaneous strike
       if (
         hit.ownerId === simRef.current.localFactionId &&
         !dragRef.current.queuedSourceIds.includes(hit.id)
@@ -893,14 +990,18 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
 
   const handlePointerUp = () => {
     if (!dragRef.current.active) return;
-    const { queuedSourceIds, hoverTargetId } = dragRef.current;
+    const { queuedSourceIds, hoverTargetId, startNodeId, movedDistance } = dragRef.current;
     dragRef.current.active = false;
     dragRef.current.queuedSourceIds = [];
     dragRef.current.hoverTargetId = null;
 
+    // Simple tap on an owned district keeps it selected (e.g. for Foreign Aid or tap-to-attack)
+    if (movedDistance < 12 && hoverTargetId === startNodeId) {
+      return;
+    }
+
     if (hoverTargetId && queuedSourceIds.length > 0) {
       const localFid = simRef.current.localFactionId;
-      // If releasing on the last-added friendly base during a chain, treat it as reinforcement destination
       const sources = queuedSourceIds.filter((id) => id !== hoverTargetId);
       if (sources.length > 0) {
         const ok = dispatchFromNodes(simRef.current, localFid, sources, hoverTargetId);
@@ -916,7 +1017,13 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
 
   const handleActivateAbility = () => {
     const localFid = simRef.current.localFactionId;
-    const ok = triggerAbility(simRef.current, localFid, profile.equippedAbility);
+    const ok = triggerAbility(
+      simRef.current,
+      localFid,
+      profile.equippedAbility,
+      profile.foreignAidTargetMode,
+      simRef.current.selectedNodeId
+    );
     if (ok) {
       indianAudio.playAbility();
       if (simRef.current.isOnlineMultiplayer) {
@@ -960,7 +1067,7 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
         <button
           onClick={onRequestExit}
           aria-label="Leave battle"
-          className="pointer-events-auto w-11 h-11 rounded-xl bg-white/95 border border-slate-200/80 shadow-sm flex items-center justify-center text-slate-700 hover:bg-white active:scale-95 transition"
+          className="pointer-events-auto w-11 h-11 rounded-xl bg-white/95 border border-slate-200/80 shadow-sm flex items-center justify-center text-slate-700 hover:bg-white active:scale-95 transition cursor-pointer"
         >
           <ChevronLeft className="w-6 h-6" />
         </button>
@@ -986,17 +1093,22 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
         <button
           onClick={onToggleAudio}
           aria-label="Toggle music"
-          className="pointer-events-auto w-11 h-11 rounded-xl bg-white/95 border border-slate-200/80 shadow-sm flex items-center justify-center text-slate-700 hover:bg-white active:scale-95 transition"
+          className="pointer-events-auto w-11 h-11 rounded-xl bg-white/95 border border-slate-200/80 shadow-sm flex items-center justify-center text-slate-700 hover:bg-white active:scale-95 transition cursor-pointer"
         >
-          {profile.musicEnabled ? <Volume2 className="w-5 h-5" /> : <VolumeX className="w-5 h-5 text-slate-400" />}
+          {profile.musicEnabled ? (
+            <Volume2 className="w-5 h-5" />
+          ) : (
+            <VolumeX className="w-5 h-5 text-slate-400" />
+          )}
         </button>
       </div>
 
-      {/* Right-side Rival Power-Up Telemetry (PvP / 4P Arena / Friends) */}
+      {/* Right-side Rival Power-Up Telemetry */}
       {hudState.rivalCharges.length > 0 && (
         <div className="pointer-events-none absolute top-20 right-3 flex flex-col gap-2">
           {hudState.rivalCharges.map((r) => {
-            const RIcon = r.ability === 'AIRDROP' ? Plane : r.ability === 'SPEED_SURGE' ? Zap : Shield;
+            const RIcon =
+              r.ability === 'AIRDROP' ? Plane : r.ability === 'SPEED_SURGE' ? Zap : Shield;
             return (
               <div
                 key={r.factionId}
@@ -1016,7 +1128,7 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
                     <RIcon className="w-3.5 h-3.5" />
                   </div>
                 </div>
-                <span className="text-xs font-semibold text-slate-700 max-w-[92px] truncate">
+                <span className="text-xs font-semibold text-slate-700 max-w-[100px] truncate">
                   {r.name}
                 </span>
               </div>
@@ -1034,8 +1146,8 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
         </div>
       )}
 
-      {/* Bottom Controls: Left Emote Wheel, Right Active Tactical Ability */}
-      <div className="pointer-events-none absolute bottom-4 left-4 right-4 flex items-end justify-between">
+      {/* Bottom Controls: Left Emote Wheel, Right Active Tactical Ability + Foreign Aid Target Selector */}
+      <div className="pointer-events-none absolute bottom-4 left-4 right-4 flex items-end justify-between gap-3">
         {/* Quick Emote Wheel */}
         <div className="pointer-events-auto relative">
           {emoteMenuOpen && (
@@ -1044,7 +1156,7 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
                 <button
                   key={em}
                   onClick={() => handleSendEmote(em)}
-                  className="w-10 h-10 rounded-xl hover:bg-slate-100 active:scale-90 flex items-center justify-center text-xl transition"
+                  className="w-10 h-10 rounded-xl hover:bg-slate-100 active:scale-90 flex items-center justify-center text-xl transition cursor-pointer"
                 >
                   {EMOTE_SYMBOLS[em]}
                 </button>
@@ -1054,54 +1166,89 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
           <button
             onClick={() => setEmoteMenuOpen((v) => !v)}
             aria-label="Send emote"
-            className="w-12 h-12 rounded-2xl bg-[#3B82F6] text-white shadow-md flex items-center justify-center hover:bg-blue-600 active:scale-95 transition border-2 border-white"
+            className="w-12 h-12 rounded-2xl bg-[#3B82F6] text-white shadow-md flex items-center justify-center hover:bg-blue-600 active:scale-95 transition border-2 border-white cursor-pointer"
           >
             <MessageCircle className="w-6 h-6" />
           </button>
         </div>
 
-        {/* Active Ability Circular Charge Slot */}
-        <div className="pointer-events-auto flex flex-col items-center gap-1">
-          <button
-            onClick={handleActivateAbility}
-            disabled={!abilityReady}
-            aria-label={t(profile.language, profile.equippedAbility === 'AIRDROP' ? 'airdrop' : profile.equippedAbility === 'SPEED_SURGE' ? 'speedSurge' : 'fortShield')}
-            className={`relative w-16 h-16 rounded-full p-1 transition-transform ${
-              abilityReady
-                ? 'scale-105 cursor-pointer shadow-lg hover:scale-110 active:scale-95'
-                : 'opacity-85 cursor-not-allowed'
-            }`}
-            style={{
-              background: `conic-gradient(${
-                abilityReady ? '#F59E0B' : '#3B82F6'
-              } ${Math.round(hudState.abilityCharge * 360)}deg, #CBD5E1 0deg)`,
-            }}
-          >
-            <div
-              className={`w-full h-full rounded-full flex flex-col items-center justify-center border-2 border-white ${
-                abilityReady
-                  ? 'bg-gradient-to-b from-orange-500 to-amber-600 text-white'
-                  : 'bg-slate-700 text-slate-200'
-              }`}
-            >
-              <AbilityIcon className="w-6 h-6" />
-              <span className="text-[10px] font-bold tabular-nums leading-none mt-0.5">
-                {abilityReady ? 'GO' : `${Math.round(hudState.abilityCharge * 100)}%`}
-              </span>
+        {/* Active Ability Circular Charge Slot + Foreign Aid Target Toggle */}
+        <div className="pointer-events-auto flex items-end gap-2.5">
+          {profile.equippedAbility === 'AIRDROP' && onChangeForeignAidMode && (
+            <div className="bg-white/95 border border-slate-200 rounded-xl p-1 shadow-sm flex flex-col gap-1">
+              <button
+                onClick={() => onChangeForeignAidMode('SELECTED')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
+                  profile.foreignAidTargetMode === 'SELECTED'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {t(profile.language, 'foreignAidSelected')}
+                {hudState.selectedDistrictLabel ? `: ${hudState.selectedDistrictLabel}` : ''}
+              </button>
+              <button
+                onClick={() => onChangeForeignAidMode('ALL_CONQUERED')}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition whitespace-nowrap cursor-pointer ${
+                  profile.foreignAidTargetMode === 'ALL_CONQUERED'
+                    ? 'bg-slate-900 text-white'
+                    : 'text-slate-600 hover:bg-slate-100'
+                }`}
+              >
+                {t(profile.language, 'foreignAidAll')}
+              </button>
             </div>
-          </button>
-          <span className="text-[11px] font-bold text-slate-700 bg-white/90 px-2 py-0.5 rounded-md shadow-xs">
-            {hudState.speedActive
-              ? '2x Speed'
-              : t(
-                  profile.language,
-                  profile.equippedAbility === 'AIRDROP'
-                    ? 'airdrop'
-                    : profile.equippedAbility === 'SPEED_SURGE'
-                      ? 'speedSurge'
-                      : 'fortShield'
-                )}
-          </span>
+          )}
+
+          <div className="flex flex-col items-center gap-1">
+            <button
+              onClick={handleActivateAbility}
+              disabled={!abilityReady}
+              aria-label={t(
+                profile.language,
+                profile.equippedAbility === 'AIRDROP'
+                  ? 'airdrop'
+                  : profile.equippedAbility === 'SPEED_SURGE'
+                    ? 'speedSurge'
+                    : 'fortShield'
+              )}
+              className={`relative w-16 h-16 rounded-full p-1 transition-transform ${
+                abilityReady
+                  ? 'scale-105 cursor-pointer shadow-lg hover:scale-110 active:scale-95'
+                  : 'opacity-85 cursor-not-allowed'
+              }`}
+              style={{
+                background: `conic-gradient(${
+                  abilityReady ? '#F59E0B' : '#3B82F6'
+                } ${Math.round(hudState.abilityCharge * 360)}deg, #CBD5E1 0deg)`,
+              }}
+            >
+              <div
+                className={`w-full h-full rounded-full flex flex-col items-center justify-center border-2 border-white ${
+                  abilityReady
+                    ? 'bg-gradient-to-b from-orange-500 to-amber-600 text-white'
+                    : 'bg-slate-700 text-slate-200'
+                }`}
+              >
+                <AbilityIcon className="w-6 h-6" />
+                <span className="text-[10px] font-bold tabular-nums leading-none mt-0.5">
+                  {abilityReady ? 'GO' : `${Math.round(hudState.abilityCharge * 100)}%`}
+                </span>
+              </div>
+            </button>
+            <span className="text-[11px] font-bold text-slate-700 bg-white/90 px-2 py-0.5 rounded-md shadow-xs whitespace-nowrap">
+              {hudState.speedActive
+                ? '2x Speed'
+                : t(
+                    profile.language,
+                    profile.equippedAbility === 'AIRDROP'
+                      ? 'airdrop'
+                      : profile.equippedAbility === 'SPEED_SURGE'
+                        ? 'speedSurge'
+                        : 'fortShield'
+                  )}
+            </span>
+          </div>
         </div>
       </div>
     </div>

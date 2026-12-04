@@ -1,30 +1,29 @@
 import { MapDefinition, Point } from '../types/game';
 
 /**
- * Partitioned Pan-India polygon templates sharing exact boundary vertices
- * for crisp State.io-style vector borders across the Indian subcontinent.
- * Virtual coordinate space: 800 x 960.
+ * Refined Pan-India vector polygons sharing exact boundary vertices for crisp,
+ * gap-free State.io-style borders across India (virtual space: 800 x 960).
  */
 const INDIA_STATES_POLYGONS: Record<string, { label: string; center: Point; polygon: Point[] }> = {
-  jk: {
-    label: 'Kashmir',
-    center: { x: 315, y: 118 },
+  jk_ladakh: {
+    label: 'J&K & Ladakh',
+    center: { x: 315, y: 112 },
     polygon: [
-      { x: 245, y: 65 }, { x: 325, y: 42 }, { x: 398, y: 78 }, { x: 412, y: 140 },
+      { x: 245, y: 65 }, { x: 325, y: 38 }, { x: 406, y: 74 }, { x: 420, y: 138 },
       { x: 365, y: 175 }, { x: 295, y: 185 }, { x: 248, y: 145 },
     ],
   },
   punjab_hp: {
-    label: 'Punjab',
-    center: { x: 280, y: 225 },
+    label: 'Punjab & HP',
+    center: { x: 282, y: 222 },
     polygon: [
       { x: 248, y: 145 }, { x: 295, y: 185 }, { x: 365, y: 175 }, { x: 372, y: 248 },
-      { x: 312, y: 278 }, { x: 238, y: 268 }, { x: 225, y: 205 },
+      { x: 312, y: 278 }, { x: 238, y: 268 }, { x: 222, y: 205 },
     ],
   },
   rajasthan: {
     label: 'Rajasthan',
-    center: { x: 222, y: 365 },
+    center: { x: 218, y: 365 },
     polygon: [
       { x: 238, y: 268 }, { x: 312, y: 278 }, { x: 332, y: 365 }, { x: 292, y: 448 },
       { x: 215, y: 462 }, { x: 132, y: 410 }, { x: 142, y: 328 },
@@ -32,55 +31,56 @@ const INDIA_STATES_POLYGONS: Record<string, { label: string; center: Point; poly
   },
   gujarat: {
     label: 'Gujarat',
-    center: { x: 156, y: 515 },
+    center: { x: 158, y: 512 },
     polygon: [
       { x: 132, y: 410 }, { x: 215, y: 462 }, { x: 262, y: 505 }, { x: 248, y: 582 },
-      { x: 178, y: 598 }, { x: 105, y: 562 }, { x: 86, y: 492 },
+      { x: 186, y: 598 }, { x: 148, y: 558 }, { x: 112, y: 575 }, { x: 84, y: 515 },
+      { x: 120, y: 472 },
     ],
   },
-  up: {
-    label: 'Uttar Pradesh',
-    center: { x: 420, y: 322 },
+  up_uk: {
+    label: 'UP & UK',
+    center: { x: 420, y: 312 },
     polygon: [
       { x: 365, y: 175 }, { x: 438, y: 215 }, { x: 508, y: 302 }, { x: 486, y: 392 },
       { x: 398, y: 405 }, { x: 332, y: 365 }, { x: 312, y: 278 }, { x: 372, y: 248 },
     ],
   },
-  mp: {
-    label: 'Madhya Pradesh',
-    center: { x: 365, y: 468 },
+  mp_cg: {
+    label: 'MP & CG',
+    center: { x: 376, y: 472 },
     polygon: [
       { x: 332, y: 365 }, { x: 398, y: 405 }, { x: 486, y: 392 }, { x: 482, y: 498 },
       { x: 418, y: 542 }, { x: 262, y: 505 }, { x: 292, y: 448 },
     ],
   },
-  bihar: {
-    label: 'Bihar',
-    center: { x: 545, y: 368 },
+  bihar_jh: {
+    label: 'Bihar & JH',
+    center: { x: 546, y: 368 },
     polygon: [
       { x: 508, y: 302 }, { x: 598, y: 318 }, { x: 604, y: 416 }, { x: 538, y: 448 },
       { x: 486, y: 392 },
     ],
   },
   bengal: {
-    label: 'Bengal',
-    center: { x: 618, y: 458 },
+    label: 'Bengal & Sikkim',
+    center: { x: 615, y: 454 },
     polygon: [
       { x: 598, y: 318 }, { x: 642, y: 330 }, { x: 668, y: 442 }, { x: 632, y: 522 },
       { x: 572, y: 515 }, { x: 538, y: 448 }, { x: 604, y: 416 },
     ],
   },
-  assam_ne: {
-    label: 'Assam & NE',
-    center: { x: 706, y: 362 },
+  northeast: {
+    label: 'Northeast',
+    center: { x: 712, y: 365 },
     polygon: [
-      { x: 642, y: 330 }, { x: 735, y: 288 }, { x: 778, y: 348 }, { x: 752, y: 446 },
+      { x: 642, y: 330 }, { x: 738, y: 286 }, { x: 782, y: 348 }, { x: 752, y: 448 },
       { x: 696, y: 468 }, { x: 668, y: 442 },
     ],
   },
   odisha: {
     label: 'Odisha',
-    center: { x: 532, y: 546 },
+    center: { x: 530, y: 546 },
     polygon: [
       { x: 486, y: 392 }, { x: 538, y: 448 }, { x: 572, y: 515 }, { x: 582, y: 588 },
       { x: 495, y: 625 }, { x: 452, y: 572 }, { x: 482, y: 498 },
@@ -88,7 +88,7 @@ const INDIA_STATES_POLYGONS: Record<string, { label: string; center: Point; poly
   },
   maharashtra: {
     label: 'Maharashtra',
-    center: { x: 292, y: 595 },
+    center: { x: 296, y: 595 },
     polygon: [
       { x: 262, y: 505 }, { x: 418, y: 542 }, { x: 452, y: 572 }, { x: 405, y: 655 },
       { x: 305, y: 668 }, { x: 222, y: 678 }, { x: 205, y: 598 }, { x: 248, y: 582 },
@@ -96,14 +96,14 @@ const INDIA_STATES_POLYGONS: Record<string, { label: string; center: Point; poly
   },
   telangana: {
     label: 'Telangana',
-    center: { x: 410, y: 662 },
+    center: { x: 412, y: 662 },
     polygon: [
       { x: 452, y: 572 }, { x: 495, y: 625 }, { x: 468, y: 710 }, { x: 368, y: 722 },
       { x: 348, y: 662 }, { x: 405, y: 655 },
     ],
   },
   karnataka: {
-    label: 'Karnataka',
+    label: 'Karnataka & Goa',
     center: { x: 302, y: 745 },
     polygon: [
       { x: 222, y: 678 }, { x: 305, y: 668 }, { x: 348, y: 662 }, { x: 368, y: 722 },
@@ -120,7 +120,7 @@ const INDIA_STATES_POLYGONS: Record<string, { label: string; center: Point; poly
   },
   kerala: {
     label: 'Kerala',
-    center: { x: 295, y: 874 },
+    center: { x: 298, y: 874 },
     polygon: [
       { x: 282, y: 816 }, { x: 332, y: 812 }, { x: 348, y: 892 }, { x: 332, y: 938 },
       { x: 298, y: 922 }, { x: 266, y: 858 },
@@ -142,12 +142,12 @@ export const PAN_INDIA_HUB_POLYGONS = Object.entries(INDIA_STATES_POLYGONS).map(
 }));
 
 export const CAMPAIGN_MAPS: MapDefinition[] = [
-  // LEVEL 1 — Dakshin Coast (South India 1v1 Starter)
+  // LEVEL 1 — Malabar & Southern Coast (South India 1v1 Starter)
   {
     id: 'lvl_1_dakshin',
     levelNumber: 1,
     nameKey: 'mapDakshin',
-    fallbackName: 'Dakshin Coast',
+    fallbackName: 'Southern Coast',
     regionLabel: 'South India',
     difficulty: 'EASY',
     mode: 'CAMPAIGN',
@@ -156,7 +156,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
     nodes: [
       {
         id: 'kerala_south',
-        label: 'Travancore',
+        label: 'Kochi',
         ownerId: 'player',
         center: { x: 300, y: 790 },
         initialTroops: 24,
@@ -167,7 +167,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'malabar',
-        label: 'Malabar',
+        label: 'Kozhikode',
         ownerId: 'neutral',
         center: { x: 245, y: 585 },
         initialTroops: 10,
@@ -211,7 +211,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'goa_konkan',
-        label: 'Konkan',
+        label: 'Panaji',
         ownerId: 'neutral',
         center: { x: 215, y: 355 },
         initialTroops: 12,
@@ -233,7 +233,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'andhra_n',
-        label: 'Amaravati',
+        label: 'Visakhapatnam',
         ownerId: 'rival_1',
         center: { x: 600, y: 295 },
         initialTroops: 20,
@@ -260,7 +260,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
     nodes: [
       {
         id: 'mumbai',
-        label: 'Konkan',
+        label: 'Mumbai',
         ownerId: 'player',
         center: { x: 185, y: 520 },
         initialTroops: 26,
@@ -271,7 +271,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'pune',
-        label: 'Sahyadri',
+        label: 'Pune',
         ownerId: 'neutral',
         center: { x: 325, y: 585 },
         initialTroops: 12,
@@ -282,7 +282,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'karnataka_d',
-        label: 'Hampi',
+        label: 'Belagavi',
         ownerId: 'neutral',
         center: { x: 300, y: 765 },
         initialTroops: 14,
@@ -293,7 +293,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'marathwada',
-        label: 'Daulatabad',
+        label: 'Sambhajinagar',
         ownerId: 'neutral',
         center: { x: 400, y: 360 },
         initialTroops: 16,
@@ -316,7 +316,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'golconda',
-        label: 'Golconda',
+        label: 'Warangal',
         ownerId: 'neutral',
         center: { x: 545, y: 565 },
         initialTroops: 15,
@@ -327,7 +327,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'rayalaseema',
-        label: 'Tirupati',
+        label: 'Kurnool',
         ownerId: 'neutral',
         center: { x: 535, y: 765 },
         initialTroops: 14,
@@ -338,7 +338,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'malwa_d',
-        label: 'Malwa',
+        label: 'Indore',
         ownerId: 'neutral',
         center: { x: 290, y: 175 },
         initialTroops: 15,
@@ -349,7 +349,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'kalinga_d',
-        label: 'Bastar',
+        label: 'Raipur',
         ownerId: 'rival_1',
         center: { x: 625, y: 168 },
         initialTroops: 24,
@@ -371,12 +371,12 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
     ],
   },
 
-  // LEVEL 3 — Rajputana & Gujarat (3-Faction + Thar Slow Field + Radar Fort)
+  // LEVEL 3 — Western Plains & Rann (3-Faction + Slow Field + Radar)
   {
     id: 'lvl_3_rajputana',
     levelNumber: 3,
     nameKey: 'mapRajputana',
-    fallbackName: 'Rajputana Sands',
+    fallbackName: 'Western Frontiers',
     regionLabel: 'West India',
     difficulty: 'MEDIUM',
     mode: 'CAMPAIGN',
@@ -396,7 +396,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'saurashtra',
-        label: 'Saurashtra',
+        label: 'Rajkot',
         ownerId: 'neutral',
         center: { x: 220, y: 825 },
         initialTroops: 12,
@@ -407,7 +407,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'ahmedabad',
-        label: 'Amdavad',
+        label: 'Ahmedabad',
         ownerId: 'neutral',
         center: { x: 385, y: 720 },
         initialTroops: 15,
@@ -429,7 +429,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'thar_marwar',
-        label: 'Thar Marwar',
+        label: 'Jaisalmer',
         ownerId: 'neutral',
         center: { x: 235, y: 405 },
         initialTroops: 16,
@@ -441,7 +441,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'mewar',
-        label: 'Mewar',
+        label: 'Udaipur',
         ownerId: 'neutral',
         center: { x: 465, y: 470 },
         initialTroops: 18,
@@ -475,7 +475,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'kota_malwa',
-        label: 'Chittorgarh',
+        label: 'Ajmer',
         ownerId: 'rival_2',
         center: { x: 672, y: 475 },
         initialTroops: 26,
@@ -505,12 +505,12 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
     ],
   },
 
-  // LEVEL 4 — Gangetic Heartland (3-Faction + Dual Radar + Compound Slow)
+  // LEVEL 4 — Northern Plains (3-Faction + Dual Radar + Slow Field)
   {
     id: 'lvl_4_gangetic',
     levelNumber: 4,
     nameKey: 'mapGangetic',
-    fallbackName: 'Gangetic Heartland',
+    fallbackName: 'Northern Heartland',
     regionLabel: 'North India',
     difficulty: 'MEDIUM',
     mode: 'CAMPAIGN',
@@ -530,7 +530,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'himachal_g',
-        label: 'Shimla',
+        label: 'Leh & Shimla',
         ownerId: 'neutral',
         center: { x: 425, y: 175 },
         initialTroops: 15,
@@ -541,7 +541,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'delhi_g',
-        label: 'Indraprastha',
+        label: 'New Delhi',
         ownerId: 'neutral',
         center: { x: 265, y: 415 },
         initialTroops: 20,
@@ -553,7 +553,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'doab_g',
-        label: 'Awadh',
+        label: 'Lucknow',
         ownerId: 'neutral',
         center: { x: 488, y: 390 },
         initialTroops: 18,
@@ -564,7 +564,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'kashi_g',
-        label: 'Kashi',
+        label: 'Varanasi',
         ownerId: 'neutral',
         center: { x: 440, y: 590 },
         initialTroops: 22,
@@ -576,7 +576,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'bundel_g',
-        label: 'Jhansi',
+        label: 'Bhopal',
         ownerId: 'neutral',
         center: { x: 225, y: 655 },
         initialTroops: 16,
@@ -587,7 +587,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'magadh_g',
-        label: 'Patliputra',
+        label: 'Patna',
         ownerId: 'rival_1',
         center: { x: 665, y: 565 },
         initialTroops: 30,
@@ -598,7 +598,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'mithila_g',
-        label: 'Mithila',
+        label: 'Saran',
         ownerId: 'neutral',
         center: { x: 665, y: 245 },
         initialTroops: 16,
@@ -609,7 +609,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'vindhya_g',
-        label: 'Prayag',
+        label: 'Ranchi',
         ownerId: 'rival_2',
         center: { x: 485, y: 815 },
         initialTroops: 28,
@@ -647,12 +647,12 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
     ],
   },
 
-  // LEVEL 5 — Purvottar & Bengal Delta (4-Faction)
+  // LEVEL 5 — Eastern & Northeast Hills (4-Faction)
   {
     id: 'lvl_5_purvottar',
     levelNumber: 5,
     nameKey: 'mapPurvottar',
-    fallbackName: 'Purvottar Delta',
+    fallbackName: 'Eastern & Northeast Hills',
     regionLabel: 'East & Northeast',
     difficulty: 'HARD',
     mode: 'CAMPAIGN',
@@ -672,7 +672,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'kalinga',
-        label: 'Kalinga',
+        label: 'Bhubaneswar',
         ownerId: 'neutral',
         center: { x: 175, y: 475 },
         initialTroops: 18,
@@ -751,7 +751,7 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       },
       {
         id: 'agartala',
-        label: 'Tripura',
+        label: 'Agartala',
         ownerId: 'rival_3',
         center: { x: 665, y: 760 },
         initialTroops: 30,
@@ -789,12 +789,12 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
     ],
   },
 
-  // LEVEL 6 — Bharat Samrat (Full 16-State Subcontinent Campaign Finale)
+  // LEVEL 6 — United India Finale (Full 16-Region Subcontinent Campaign)
   {
     id: 'lvl_6_bharat_samrat',
     levelNumber: 6,
     nameKey: 'mapBharatSamrat',
-    fallbackName: 'Bharat Samrat',
+    fallbackName: 'United India Finale',
     regionLabel: 'All India',
     difficulty: 'HARD',
     mode: 'CAMPAIGN',
@@ -808,16 +808,16 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       if (id === 'kerala') {
         ownerId = 'player';
         initialTroops = 36;
-      } else if (id === 'jk') {
+      } else if (id === 'jk_ladakh') {
         ownerId = 'rival_1';
         initialTroops = 34;
-      } else if (id === 'assam_ne') {
+      } else if (id === 'northeast') {
         ownerId = 'rival_2';
         initialTroops = 34;
       } else if (id === 'gujarat') {
         ownerId = 'rival_3';
         initialTroops = 32;
-      } else if (id === 'mp') {
+      } else if (id === 'mp_cg') {
         initialTroops = 26;
         structureType = 'turret_base';
       } else if (id === 'telangana') {
@@ -839,8 +839,8 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
       {
         id: 'turret_mp_central',
         type: 'RADAR_TURRET',
-        associatedNodeId: 'mp',
-        center: INDIA_STATES_POLYGONS.mp.center,
+        associatedNodeId: 'mp_cg',
+        center: INDIA_STATES_POLYGONS.mp_cg.center,
         radius: 175,
         fireRate: 4.2,
       },
@@ -856,12 +856,12 @@ export const CAMPAIGN_MAPS: MapDefinition[] = [
   },
 ];
 
-// 4-Player Regional PvP Arena & Friend Multiplayer Map (Full India with Growing Neutrals!)
+// 4-Player All-India Arena
 export const PVP_ARENA_MAP: MapDefinition = {
   id: 'arena_akhand_bharat',
   levelNumber: 99,
   nameKey: 'mapAkhandArena',
-  fallbackName: 'Bharat 4P Arena',
+  fallbackName: 'All-India 4P Arena',
   regionLabel: 'All India Arena',
   difficulty: 'ARENA',
   mode: 'PVP_ARENA',
@@ -885,7 +885,7 @@ export const PVP_ARENA_MAP: MapDefinition = {
     } else if (id === 'bengal') {
       ownerId = 'rival_3';
       initialTroops = 34;
-    } else if (id === 'mp') {
+    } else if (id === 'mp_cg') {
       initialTroops = 28;
       structureType = 'turret_base';
     }
@@ -904,21 +904,21 @@ export const PVP_ARENA_MAP: MapDefinition = {
     {
       id: 'arena_turret_mp',
       type: 'RADAR_TURRET',
-      associatedNodeId: 'mp',
-      center: INDIA_STATES_POLYGONS.mp.center,
+      associatedNodeId: 'mp_cg',
+      center: INDIA_STATES_POLYGONS.mp_cg.center,
       radius: 165,
       fireRate: 3.6,
     },
   ],
 };
 
-// Festive Event Special Mandala Arena (Diwali / Holi / Onam & Pongal)
+// Inclusive Unity Festival Arena (Shared Cities Across India)
 export const FESTIVE_EVENT_MAP: MapDefinition = {
   id: 'festive_utsav_mandala',
   levelNumber: 100,
   nameKey: 'mapFestiveMandala',
-  fallbackName: 'Utsav Mandala Arena',
-  regionLabel: 'Festive Special',
+  fallbackName: 'Unity Festival Arena',
+  regionLabel: 'All-Faiths Celebration',
   difficulty: 'ARENA',
   mode: 'FESTIVE',
   viewBox: { width: 800, height: 960 },
@@ -927,7 +927,7 @@ export const FESTIVE_EVENT_MAP: MapDefinition = {
   nodes: [
     {
       id: 'mandala_core',
-      label: 'Utsav Fort',
+      label: 'Nagpur Hub',
       ownerId: 'neutral',
       center: { x: 400, y: 480 },
       initialTroops: 30,
@@ -939,7 +939,7 @@ export const FESTIVE_EVENT_MAP: MapDefinition = {
     },
     {
       id: 'petal_n',
-      label: 'Ayodhya',
+      label: 'Amritsar',
       ownerId: 'rival_1',
       center: { x: 400, y: 195 },
       initialTroops: 34,
@@ -950,7 +950,7 @@ export const FESTIVE_EVENT_MAP: MapDefinition = {
     },
     {
       id: 'petal_s',
-      label: 'Kochi',
+      label: 'Thrissur',
       ownerId: 'player',
       center: { x: 400, y: 765 },
       initialTroops: 34,
@@ -961,7 +961,7 @@ export const FESTIVE_EVENT_MAP: MapDefinition = {
     },
     {
       id: 'petal_w',
-      label: 'Udaipur',
+      label: 'Panaji',
       ownerId: 'rival_2',
       center: { x: 160, y: 480 },
       initialTroops: 34,
@@ -983,7 +983,7 @@ export const FESTIVE_EVENT_MAP: MapDefinition = {
     },
     {
       id: 'diya_nw',
-      label: 'Jaipur',
+      label: 'Ajmer',
       ownerId: 'neutral',
       center: { x: 185, y: 215 },
       initialTroops: 14,
@@ -993,7 +993,7 @@ export const FESTIVE_EVENT_MAP: MapDefinition = {
     },
     {
       id: 'diya_ne',
-      label: 'Varanasi',
+      label: 'Bodh Gaya',
       ownerId: 'neutral',
       center: { x: 615, y: 215 },
       initialTroops: 14,
@@ -1003,7 +1003,7 @@ export const FESTIVE_EVENT_MAP: MapDefinition = {
     },
     {
       id: 'diya_sw',
-      label: 'Mysuru',
+      label: 'Kochi',
       ownerId: 'neutral',
       center: { x: 185, y: 745 },
       initialTroops: 14,
@@ -1013,7 +1013,7 @@ export const FESTIVE_EVENT_MAP: MapDefinition = {
     },
     {
       id: 'diya_se',
-      label: 'Thanjavur',
+      label: 'Velankanni',
       ownerId: 'neutral',
       center: { x: 615, y: 745 },
       initialTroops: 14,

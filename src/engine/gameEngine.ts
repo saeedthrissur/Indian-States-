@@ -7,9 +7,12 @@ import {
   FactionId,
   FestiveEventId,
   FloatingEmote,
+  FloatingText,
+  ForeignAidTargetMode,
   HazardZone,
   MapDefinition,
   MatchParticipant,
+  ParachuteDrop,
   ParticleBurst,
   PlayerProfile,
   Point,
@@ -29,11 +32,14 @@ export interface BattleSimulationState {
   tracers: TracerEffect[];
   particles: ParticleBurst[];
   airdrops: AirdropPlane[];
+  parachutes: ParachuteDrop[];
+  floatingTexts: FloatingText[];
   emotes: FloatingEmote[];
   participants: MatchParticipant[];
   abilityCharge: Record<FactionId, number>; // 0..1
   abilityCooldownSec: number;
   speedSurgeUntil: Record<FactionId, number>;
+  selectedNodeId: string | null;
   boosters: ActiveBoosterSelection;
   festival: FestiveEventId;
   localFactionId: FactionId;
@@ -46,8 +52,8 @@ export interface BattleSimulationState {
   aiNextDecisionTime: Record<FactionId, number>;
 }
 
-const BASE_UNIT_SPEED = 148; // px/sec in virtual 800x960 space
-const ABILITY_COOLDOWN_SEC = 28;
+const BASE_UNIT_SPEED = 148;
+const ABILITY_COOLDOWN_SEC = 26;
 
 export function createBattleState(params: {
   map: MapDefinition;
@@ -69,18 +75,22 @@ export function createBattleState(params: {
   const general =
     INDIAN_GENERALS.find((g) => g.id === profile.equippedGeneralId) ?? INDIAN_GENERALS[0];
 
+  const festivalGarrisonBonus = profile.activeFestival === 'GURPURAB' ? 3 : 0;
   const playerCap = 50 + (profile.permanentUpgrades.capacityLevel - 1) * 5;
   const playerProdRate =
     (1.0 + (profile.permanentUpgrades.productionLevel - 1) * 0.25 + general.productionBonus) *
     (boosters.doubleProduction ? 2.0 : 1.0);
   const playerGarrisonBonus =
-    (profile.permanentUpgrades.garrisonLevel - 1) * 4 + general.garrisonBonus;
+    (profile.permanentUpgrades.garrisonLevel - 1) * 4 +
+    general.garrisonBonus +
+    festivalGarrisonBonus;
 
-  // Match rival scaling slightly to player upgrades so gameplay stays exciting & challenging
   const rivalCap = Math.max(55, playerCap - 2);
   const rivalProdRate = Math.max(
     0.95,
-    1.0 + (profile.permanentUpgrades.productionLevel - 1) * 0.16 + (map.difficulty === 'HARD' ? 0.22 : map.difficulty === 'MEDIUM' ? 0.1 : 0)
+    1.0 +
+      (profile.permanentUpgrades.productionLevel - 1) * 0.16 +
+      (map.difficulty === 'HARD' ? 0.22 : map.difficulty === 'MEDIUM' ? 0.1 : 0)
   );
 
   const nodes: PolygonMapNode[] = map.nodes.map((tpl) => {
@@ -106,27 +116,30 @@ export function createBattleState(params: {
     };
   });
 
-  // Apply Extra Base booster: convert nearest neutral node to local player
-  if (boosters.extraBase) {
-    const playerStart = nodes.find((n) => n.ownerId === localFactionId);
-    if (playerStart) {
-      let closestNeutral: PolygonMapNode | null = null;
-      let minDist = Infinity;
-      for (const n of nodes) {
-        if (n.ownerId === 'neutral') {
-          const d = Math.hypot(n.center.x - playerStart.center.x, n.center.y - playerStart.center.y);
-          if (d < minDist) {
-            minDist = d;
-            closestNeutral = n;
-          }
+  // Default selected district is player's starting home district
+  const playerStart = nodes.find((n) => n.ownerId === localFactionId) ?? null;
+
+  // Extra Base booster converts nearest neutral node to local player
+  if (boosters.extraBase && playerStart) {
+    let closestNeutral: PolygonMapNode | null = null;
+    let minDist = Infinity;
+    for (const n of nodes) {
+      if (n.ownerId === 'neutral') {
+        const d = Math.hypot(
+          n.center.x - playerStart.center.x,
+          n.center.y - playerStart.center.y
+        );
+        if (d < minDist) {
+          minDist = d;
+          closestNeutral = n;
         }
       }
-      if (closestNeutral) {
-        closestNeutral.ownerId = localFactionId;
-        closestNeutral.troopCount = Math.max(18, Math.floor(playerStart.troopCount * 0.7));
-        closestNeutral.maxNativeCap = playerCap;
-        closestNeutral.productionRate = playerProdRate;
-      }
+    }
+    if (closestNeutral) {
+      closestNeutral.ownerId = localFactionId;
+      closestNeutral.troopCount = Math.max(18, Math.floor(playerStart.troopCount * 0.7));
+      closestNeutral.maxNativeCap = playerCap;
+      closestNeutral.productionRate = playerProdRate;
     }
   }
 
@@ -160,11 +173,13 @@ export function createBattleState(params: {
     tracers: [],
     particles: [],
     airdrops: [],
+    parachutes: [],
+    floatingTexts: [],
     emotes: [],
     participants,
     abilityCharge: {
       neutral: 0,
-      player: 0.35,
+      player: 0.4,
       rival_1: 0.25,
       rival_2: 0.22,
       rival_3: 0.28,
@@ -177,6 +192,7 @@ export function createBattleState(params: {
       rival_2: 0,
       rival_3: 0,
     },
+    selectedNodeId: playerStart?.id ?? null,
     boosters,
     festival: profile.activeFestival,
     localFactionId,
@@ -221,10 +237,17 @@ export function dispatchFromNodes(
   return dispatchedAny;
 }
 
+/**
+ * Triggers tactical ability.
+ * For AIRDROP (Foreign Aid), drops supply parachutes either on the selected district
+ * (+32 units) or across all conquered districts (+12 units each).
+ */
 export function triggerAbility(
   state: BattleSimulationState,
   ownerId: FactionId,
-  abilityType: ActiveAbilityType
+  abilityType: ActiveAbilityType,
+  foreignAidTargetMode: ForeignAidTargetMode = 'ALL_CONQUERED',
+  selectedNodeId?: string | null
 ): boolean {
   if ((state.abilityCharge[ownerId] ?? 0) < 0.99) return false;
   const ownedNodes = state.nodes.filter((n) => n.ownerId === ownerId);
@@ -233,14 +256,31 @@ export function triggerAbility(
   state.abilityCharge[ownerId] = 0;
 
   if (abilityType === 'AIRDROP') {
+    let targetNodes: PolygonMapNode[] = ownedNodes;
+    let bonusPerNode = 13;
+
+    if (foreignAidTargetMode === 'SELECTED') {
+      const picked =
+        ownedNodes.find((n) => n.id === (selectedNodeId ?? state.selectedNodeId)) ??
+        ownedNodes.sort((a, b) => b.troopCount - a.troopCount)[0];
+      targetNodes = picked ? [picked] : [];
+      bonusPerNode = 32;
+    }
+
+    if (targetNodes.length === 0) return false;
+
+    const avgY =
+      targetNodes.reduce((sum, n) => sum + n.center.y, 0) / targetNodes.length;
+
     state.airdrops.push({
-      id: `airdrop_${ownerId}_${Date.now()}_${Math.random()}`,
+      id: `aid_${ownerId}_${Date.now()}_${Math.random()}`,
       ownerId,
-      start: { x: -80, y: 820 },
-      end: { x: 880, y: 120 },
+      start: { x: -70, y: Math.min(860, avgY + 90) },
+      end: { x: 870, y: Math.max(90, avgY - 90) },
       progress: 0,
-      targetNodeIds: ownedNodes.slice(0, 6).map((n) => n.id),
+      targetNodeIds: targetNodes.map((n) => n.id),
       droppedNodeIds: [],
+      bonusPerNode,
     });
   } else if (abilityType === 'SPEED_SURGE') {
     state.speedSurgeUntil[ownerId] = state.elapsedSec + 7.5;
@@ -278,11 +318,19 @@ function spawnParticles(
   const festivePalette =
     festive === 'HOLI'
       ? ['#EC4899', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6']
-      : festive === 'DIWALI'
-        ? ['#F59E0B', '#FDE047', '#FB923C', color]
-        : festive === 'HARVEST'
-          ? ['#EAB308', '#22C55E', '#F97316', color]
-          : [color, '#FFFFFF'];
+      : festive === 'EID'
+        ? ['#10B981', '#FDE047', '#34D399', color]
+        : festive === 'CHRISTMAS'
+          ? ['#EF4444', '#22C55E', '#FDE047', '#FFFFFF']
+          : festive === 'GURPURAB'
+            ? ['#F59E0B', '#3B82F6', '#FDE047', color]
+            : festive === 'BUDDHA_PURNIMA'
+              ? ['#60A5FA', '#FDE047', '#F9A8D4', color]
+              : festive === 'DIWALI'
+                ? ['#F59E0B', '#FDE047', '#FB923C', color]
+                : festive === 'HARVEST'
+                  ? ['#EAB308', '#22C55E', '#F97316', color]
+                  : [color, '#FFFFFF'];
 
   for (let i = 0; i < count; i++) {
     const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
@@ -317,7 +365,18 @@ export function stepBattleSimulation(
   const dt = Math.min(dtRaw, 0.05);
   state.elapsedSec += dt;
 
-  // 1. Base unit production + passive neutral growth in PvP Arena
+  // Keep selectedNodeId valid if player loses that node
+  if (
+    state.selectedNodeId &&
+    !state.nodes.some(
+      (n) => n.id === state.selectedNodeId && n.ownerId === state.localFactionId
+    )
+  ) {
+    state.selectedNodeId =
+      state.nodes.find((n) => n.ownerId === state.localFactionId)?.id ?? null;
+  }
+
+  // 1. Base unit production + passive neutral growth
   for (const node of state.nodes) {
     if (node.captureFlash > 0) {
       node.captureFlash = Math.max(0, node.captureFlash - dt * 2.5);
@@ -342,16 +401,19 @@ export function stepBattleSimulation(
     }
   }
 
-  // 2. Ability charge progression for all active factions
+  // 2. Ability charge progression
   const factions: FactionId[] = ['player', 'rival_1', 'rival_2', 'rival_3'];
   for (const f of factions) {
     const ownsAny = state.nodes.some((n) => n.ownerId === f);
     if (ownsAny && state.abilityCharge[f] < 1) {
-      state.abilityCharge[f] = Math.min(1, state.abilityCharge[f] + dt / state.abilityCooldownSec);
+      state.abilityCharge[f] = Math.min(
+        1,
+        state.abilityCharge[f] + dt / state.abilityCooldownSec
+      );
     }
   }
 
-  // 3. Emit queued dispatch streams in clean visual clusters (rows of 3-4 units)
+  // 3. Emit queued dispatch streams
   for (let i = state.queuedDispatches.length - 1; i >= 0; i--) {
     const q = state.queuedDispatches[i];
     if (state.elapsedSec >= q.nextSpawnTime) {
@@ -373,10 +435,12 @@ export function stepBattleSimulation(
       const angle = Math.atan2(dy, dx);
 
       const isLocal = q.ownerId === state.localFactionId;
+      const festivalSpeedMult =
+        state.festival === 'HARVEST' || state.festival === 'BUDDHA_PURNIMA' ? 1.12 : 1;
       const speedMultiplier =
         (isLocal ? 1 + playerSpeedBonus : 1) *
         (isLocal && state.boosters.doubleSpeed ? 1.65 : 1) *
-        (state.festival === 'HARVEST' ? 1.12 : 1);
+        festivalSpeedMult;
 
       for (let b = 0; b < batchSize; b++) {
         const lateralOffset = (b - (batchSize - 1) / 2) * 11 + (Math.random() - 0.5) * 3;
@@ -408,35 +472,47 @@ export function stepBattleSimulation(
     }
   }
 
-  // 4. Advance Airdrop planes and drop +15 troop pods
+  // 4. Advance Foreign Aid planes -> release descending Parachute supply crates
   for (let i = state.airdrops.length - 1; i >= 0; i--) {
     const plane = state.airdrops[i];
-    plane.progress += dt * 0.42;
-    const px = plane.start.x + (plane.end.x - plane.start.x) * plane.progress;
-    const py = plane.start.y + (plane.end.y - plane.start.y) * plane.progress;
+    plane.progress += dt * 0.55;
 
     for (const nodeId of plane.targetNodeIds) {
       if (plane.droppedNodeIds.includes(nodeId)) continue;
       const node = state.nodes.find((n) => n.id === nodeId);
       if (node && node.ownerId === plane.ownerId) {
-        const threshold = Math.min(0.85, Math.max(0.15, (node.center.x + 80) / 960));
+        const threshold = Math.min(0.84, Math.max(0.14, (node.center.x + 70) / 940));
         if (plane.progress >= threshold) {
           plane.droppedNodeIds.push(nodeId);
-          node.troopCount += 15;
-          node.captureFlash = 0.8;
-          spawnParticles(state, node.center, '#FDE047', 12, state.festival);
+          state.parachutes.push({
+            id: `para_${nodeId}_${Math.random()}`,
+            ownerId: plane.ownerId,
+            targetNodeId: nodeId,
+            targetPoint: { ...node.center },
+            startY: Math.max(20, node.center.y - 115),
+            progress: 0,
+            bonusAmount: plane.bonusPerNode,
+            landed: false,
+          });
         }
       }
     }
 
     if (plane.progress >= 1.05) {
-      // Ensure any remaining target nodes receive their pod
       for (const nodeId of plane.targetNodeIds) {
         if (!plane.droppedNodeIds.includes(nodeId)) {
           const node = state.nodes.find((n) => n.id === nodeId);
           if (node && node.ownerId === plane.ownerId) {
-            node.troopCount += 15;
-            spawnParticles(state, { x: px, y: py }, '#FDE047', 8, state.festival);
+            state.parachutes.push({
+              id: `para_${nodeId}_${Math.random()}`,
+              ownerId: plane.ownerId,
+              targetNodeId: nodeId,
+              targetPoint: { ...node.center },
+              startY: Math.max(20, node.center.y - 115),
+              progress: 0,
+              bonusAmount: plane.bonusPerNode,
+              landed: false,
+            });
           }
         }
       }
@@ -444,7 +520,31 @@ export function stepBattleSimulation(
     }
   }
 
-  // 5. Move active units, apply Slow Fields & Speed Surge, resolve arrivals
+  // 4b. Advance descending Foreign Aid Parachutes onto districts
+  for (let i = state.parachutes.length - 1; i >= 0; i--) {
+    const para = state.parachutes[i];
+    para.progress += dt * 0.85;
+    if (para.progress >= 1 && !para.landed) {
+      para.landed = true;
+      const node = state.nodes.find((n) => n.id === para.targetNodeId);
+      if (node && node.ownerId === para.ownerId) {
+        node.troopCount += para.bonusAmount;
+        node.captureFlash = 0.9;
+        spawnParticles(state, node.center, '#FDE047', 14, state.festival);
+        state.floatingTexts.push({
+          id: `ft_${Math.random()}`,
+          x: node.center.x,
+          y: node.center.y - 26,
+          text: `+${para.bonusAmount} Aid`,
+          color: '#16A34A',
+          createdAt: state.elapsedSec,
+        });
+      }
+      state.parachutes.splice(i, 1);
+    }
+  }
+
+  // 5. Move active units
   for (const unit of state.units) {
     if (!unit.isAlive) continue;
 
@@ -502,7 +602,7 @@ export function stepBattleSimulation(
     }
   }
 
-  // 6. Radar Turret Spatial Interception
+  // 6. Radar Turret interception
   for (const zone of state.hazards) {
     if (zone.type !== 'RADAR_TURRET') continue;
     zone.scanAngle = (zone.scanAngle + dt * 1.9) % (Math.PI * 2);
@@ -544,10 +644,13 @@ export function stepBattleSimulation(
     }
   }
 
-  // 7. Update Particles, Tracers & Emotes
+  // 7. Cleanup Particles, Tracers, Emotes, FloatingTexts
   state.units = state.units.filter((u) => u.isAlive);
   state.tracers = state.tracers.filter((tr) => state.elapsedSec - tr.createdAt < tr.duration);
   state.emotes = state.emotes.filter((em) => state.elapsedSec - em.createdAt < 2.6);
+  state.floatingTexts = state.floatingTexts.filter(
+    (ft) => state.elapsedSec - ft.createdAt < 1.8
+  );
 
   for (let i = state.particles.length - 1; i >= 0; i--) {
     const p = state.particles[i];
@@ -559,10 +662,10 @@ export function stepBattleSimulation(
     if (p.life <= 0) state.particles.splice(i, 1);
   }
 
-  // 8. Natural Human-Like Autonomous Commanders (Runs for autonomous slots only)
-  updateAutonomousCommanders(state, callbacks);
+  // 8. Rival player simulation
+  updateRivalPlayers(state, callbacks);
 
-  // 9. Check Victory / Defeat Conditions
+  // 9. Victory / Defeat checks
   const activeFactions = new Set<FactionId>();
   for (const n of state.nodes) {
     if (n.ownerId !== 'neutral') activeFactions.add(n.ownerId);
@@ -575,7 +678,6 @@ export function stepBattleSimulation(
   }
 
   if (!activeFactions.has(state.localFactionId)) {
-    // Local player eliminated
     const remaining = Array.from(activeFactions);
     state.winnerFactionId = remaining[0] ?? 'rival_1';
   } else if (activeFactions.size === 1 && activeFactions.has(state.localFactionId)) {
@@ -583,7 +685,7 @@ export function stepBattleSimulation(
   }
 }
 
-function updateAutonomousCommanders(
+function updateRivalPlayers(
   state: BattleSimulationState,
   callbacks: SimulationCallbacks
 ) {
@@ -592,7 +694,6 @@ function updateAutonomousCommanders(
     const fid = participant.factionId;
     if (state.elapsedSec < (state.aiNextDecisionTime[fid] ?? 0)) continue;
 
-    // Schedule next natural evaluation window (human-like varied pacing)
     const latencyJitter = ((participant._reactionDelayMs ?? 380) / 1000) + Math.random() * 0.55;
     const baseCadence =
       participant._personality === 'RUSHER'
@@ -605,9 +706,13 @@ function updateAutonomousCommanders(
     const myNodes = state.nodes.filter((n) => n.ownerId === fid);
     if (myNodes.length === 0) continue;
 
-    // Activate tactical ability when fully charged & tactically sensible
     if (state.abilityCharge[fid] >= 0.99 && Math.random() < 0.72) {
-      const triggered = triggerAbility(state, fid, participant.equippedAbility);
+      const triggered = triggerAbility(
+        state,
+        fid,
+        participant.equippedAbility,
+        Math.random() < 0.5 ? 'SELECTED' : 'ALL_CONQUERED'
+      );
       if (triggered) {
         callbacks.onAbilityTriggered?.(fid);
         if (Math.random() < 0.45) {
@@ -616,30 +721,25 @@ function updateAutonomousCommanders(
       }
     }
 
-    // Occasional contextual emote
     if (Math.random() < 0.065) {
       const emotes: EmoteType[] = ['FIRE', 'HAPPY', 'CLAP', 'SHOCKED', 'ANGRY'];
       triggerEmote(state, fid, emotes[Math.floor(Math.random() * emotes.length)]);
     }
 
-    // Identify best strategic maneuver
     const nonMyNodes = state.nodes.filter((n) => n.ownerId !== fid);
     if (nonMyNodes.length === 0) continue;
 
-    // Pick ready origin bases
     const strongBases = myNodes
       .filter((n) => n.troopCount >= (participant._personality === 'RUSHER' ? 14 : 18))
       .sort((a, b) => b.troopCount - a.troopCount);
 
     if (strongBases.length === 0) continue;
 
-    // Score targets based on distance, garrison weakness, turret danger, and personality
     let bestTarget: PolygonMapNode | null = null;
     let bestScore = -Infinity;
     let bestSources: PolygonMapNode[] = [];
 
     for (const candidate of nonMyNodes) {
-      // Find up to 2-3 closest friendly strong bases
       const nearestSources = strongBases
         .map((src) => ({
           src,
@@ -654,7 +754,6 @@ function updateAutonomousCommanders(
         0
       );
 
-      // Check if attacking through an active hostile radar turret
       const guardedByTurret = state.hazards.some(
         (h) =>
           h.type === 'RADAR_TURRET' &&
@@ -694,7 +793,6 @@ function updateAutonomousCommanders(
         bestTarget.id
       );
     } else if (myNodes.length >= 2) {
-      // Rear-guard funneling: reinforce frontline base when rear base approaches cap
       const nearCap = myNodes.find((n) => n.troopCount >= n.maxNativeCap * 0.72);
       if (nearCap) {
         const frontline = myNodes
@@ -733,13 +831,11 @@ export function pointInPolygon(pt: Point, poly: Point[]): boolean {
 }
 
 export function findNodeAtPoint(nodes: PolygonMapNode[], pt: Point): PolygonMapNode | null {
-  // Prioritize direct proximity to base center first (great for mobile touch)
   for (const node of nodes) {
     if (Math.hypot(pt.x - node.center.x, pt.y - node.center.y) <= 38) {
       return node;
     }
   }
-  // Then check full state polygon hit-testing
   for (const node of nodes) {
     if (pointInPolygon(pt, node.polygon)) {
       return node;
