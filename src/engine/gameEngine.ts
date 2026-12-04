@@ -36,6 +36,7 @@ export interface BattleSimulationState {
   floatingTexts: FloatingText[];
   emotes: FloatingEmote[];
   participants: MatchParticipant[];
+  factionTeams: Record<FactionId, string>;
   abilityCharge: Record<FactionId, number>; // 0..1
   abilityCooldownSec: number;
   speedSurgeUntil: Record<FactionId, number>;
@@ -163,6 +164,19 @@ export function createBattleState(params: {
     rival_3: 1.6 + Math.random() * 0.7,
   };
 
+  const factionTeams: Record<FactionId, string> = {
+    neutral: 'team_neutral',
+    player: 'team_player',
+    rival_1: 'team_rival_1',
+    rival_2: 'team_rival_2',
+    rival_3: 'team_rival_3',
+  };
+  for (const p of participants) {
+    if (p.teamId) {
+      factionTeams[p.factionId] = p.teamId;
+    }
+  }
+
   return {
     map,
     elapsedSec: 0,
@@ -177,6 +191,7 @@ export function createBattleState(params: {
     floatingTexts: [],
     emotes: [],
     participants,
+    factionTeams,
     abilityCharge: {
       neutral: 0,
       player: 0.4,
@@ -204,6 +219,16 @@ export function createBattleState(params: {
     winnerFactionId: null,
     aiNextDecisionTime,
   };
+}
+
+export function areAlliedFactions(
+  state: BattleSimulationState,
+  a: FactionId,
+  b: FactionId
+): boolean {
+  if (a === b) return true;
+  if (a === 'neutral' || b === 'neutral') return false;
+  return state.factionTeams[a] === state.factionTeams[b];
 }
 
 export function dispatchFromNodes(
@@ -573,7 +598,7 @@ export function stepBattleSimulation(
       unit.isAlive = false;
       const target = state.nodes.find((n) => n.id === unit.targetNodeId);
       if (target) {
-        if (target.ownerId === unit.ownerId) {
+        if (areAlliedFactions(state, target.ownerId, unit.ownerId)) {
           target.troopCount += 1;
         } else {
           const shielded = target.shieldUntil > state.elapsedSec;
@@ -617,7 +642,7 @@ export function stepBattleSimulation(
       let bestDistSq = zone.radius * zone.radius;
 
       for (const u of state.units) {
-        if (!u.isAlive || u.ownerId === turretOwner) continue;
+        if (!u.isAlive || areAlliedFactions(state, turretOwner, u.ownerId)) continue;
         const dx = u.position.x - zone.center.x;
         const dy = u.position.y - zone.center.y;
         const dSq = dx * dx + dy * dy;
@@ -665,7 +690,7 @@ export function stepBattleSimulation(
   // 8. Rival player simulation
   updateRivalPlayers(state, callbacks);
 
-  // 9. Victory / Defeat checks
+  // 9. Team-aware Victory / Defeat checks
   const activeFactions = new Set<FactionId>();
   for (const n of state.nodes) {
     if (n.ownerId !== 'neutral') activeFactions.add(n.ownerId);
@@ -677,10 +702,16 @@ export function stepBattleSimulation(
     if (q.ownerId !== 'neutral') activeFactions.add(q.ownerId);
   }
 
-  if (!activeFactions.has(state.localFactionId)) {
+  const activeTeams = new Set<string>();
+  for (const f of activeFactions) {
+    activeTeams.add(state.factionTeams[f] ?? `team_${f}`);
+  }
+  const playerTeam = state.factionTeams[state.localFactionId] ?? 'team_player';
+
+  if (!activeTeams.has(playerTeam)) {
     const remaining = Array.from(activeFactions);
     state.winnerFactionId = remaining[0] ?? 'rival_1';
-  } else if (activeFactions.size === 1 && activeFactions.has(state.localFactionId)) {
+  } else if (activeTeams.size === 1 && activeTeams.has(playerTeam)) {
     state.winnerFactionId = state.localFactionId;
   }
 }
@@ -726,8 +757,8 @@ function updateRivalPlayers(
       triggerEmote(state, fid, emotes[Math.floor(Math.random() * emotes.length)]);
     }
 
-    const nonMyNodes = state.nodes.filter((n) => n.ownerId !== fid);
-    if (nonMyNodes.length === 0) continue;
+    const nonAlliedNodes = state.nodes.filter((n) => !areAlliedFactions(state, fid, n.ownerId));
+    if (nonAlliedNodes.length === 0) continue;
 
     const strongBases = myNodes
       .filter((n) => n.troopCount >= (participant._personality === 'RUSHER' ? 14 : 18))
@@ -739,7 +770,7 @@ function updateRivalPlayers(
     let bestScore = -Infinity;
     let bestSources: PolygonMapNode[] = [];
 
-    for (const candidate of nonMyNodes) {
+    for (const candidate of nonAlliedNodes) {
       const nearestSources = strongBases
         .map((src) => ({
           src,
@@ -758,7 +789,7 @@ function updateRivalPlayers(
         (h) =>
           h.type === 'RADAR_TURRET' &&
           h.associatedNodeId === candidate.id &&
-          candidate.ownerId !== fid
+          !areAlliedFactions(state, fid, candidate.ownerId)
       );
       const requiredRatio = guardedByTurret ? 1.8 : 1.15;
       if (availableAttack < candidate.troopCount * requiredRatio) continue;
@@ -795,14 +826,17 @@ function updateRivalPlayers(
     } else if (myNodes.length >= 2) {
       const nearCap = myNodes.find((n) => n.troopCount >= n.maxNativeCap * 0.72);
       if (nearCap) {
-        const frontline = myNodes
+        const alliedOrOwnNodes = state.nodes.filter((n) =>
+          areAlliedFactions(state, fid, n.ownerId)
+        );
+        const frontline = alliedOrOwnNodes
           .filter((n) => n.id !== nearCap.id)
           .sort((a, b) => {
             const minEnemyA = Math.min(
-              ...nonMyNodes.map((e) => Math.hypot(e.center.x - a.center.x, e.center.y - a.center.y))
+              ...nonAlliedNodes.map((e) => Math.hypot(e.center.x - a.center.x, e.center.y - a.center.y))
             );
             const minEnemyB = Math.min(
-              ...nonMyNodes.map((e) => Math.hypot(e.center.x - b.center.x, e.center.y - b.center.y))
+              ...nonAlliedNodes.map((e) => Math.hypot(e.center.x - b.center.x, e.center.y - b.center.y))
             );
             return minEnemyA - minEnemyB;
           })[0];

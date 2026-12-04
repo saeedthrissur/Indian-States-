@@ -2,12 +2,14 @@ import {
   ActiveAbilityType,
   BulletCategory,
   BulletSymbolId,
+  DistrictSymbolCategory,
   DistrictSymbolId,
   FactionId,
   FactionPalette,
   FestiveEventId,
   GeneralItem,
   IndianRegionId,
+  MatchFormat,
   MatchParticipant,
   PlayerColorKey,
   PlayerProfile,
@@ -18,40 +20,58 @@ import {
   getStateRecord,
 } from './indianDistricts';
 
-// Backward-compatible alias for components importing INDIAN_STATES
 export const INDIAN_STATES = ALL_INDIAN_STATES_AND_UTS;
 
 export interface DistrictSymbolOption {
   id: DistrictSymbolId;
   glyph: string;
   label: string;
-  category: 'FAITH' | 'POLITICAL' | 'CULTURAL';
+  category: Exclude<DistrictSymbolCategory, 'ALL'>;
 }
 
 export const DISTRICT_SYMBOLS: DistrictSymbolOption[] = [
-  // Faith, Spiritual & Universal Symbols
-  { id: 'STAR', glyph: '★', label: 'Star', category: 'CULTURAL' },
-  { id: 'CRESCENT', glyph: '☪', label: 'Crescent & Star', category: 'FAITH' },
+  // Faith & Spiritual Symbols
+  { id: 'CRESCENT', glyph: '☪️', label: 'Crescent', category: 'FAITH' },
   { id: 'OM', glyph: 'ॐ', label: 'Om', category: 'FAITH' },
-  { id: 'CROSS', glyph: '✝', label: 'Cross', category: 'FAITH' },
+  { id: 'CROSS', glyph: '✝️', label: 'Cross', category: 'FAITH' },
   { id: 'KHANDA', glyph: '☬', label: 'Khanda', category: 'FAITH' },
-  { id: 'DHARMA_WHEEL', glyph: '☸', label: 'Dharma Chakra', category: 'FAITH' },
-  { id: 'PEACE_DOVE', glyph: '🕊', label: 'Peace Dove', category: 'CULTURAL' },
-  { id: 'DIYA', glyph: '🪔', label: 'Lamp', category: 'CULTURAL' },
+  { id: 'DHARMA_WHEEL', glyph: '☸️', label: 'Dharma', category: 'FAITH' },
+  { id: 'DIYA', glyph: '🪔', label: 'Diya', category: 'FAITH' },
+  { id: 'PRAYER_HANDS', glyph: '🙏', label: 'Peace', category: 'FAITH' },
 
-  // Indian Political & Civic Symbols
-  { id: 'HAMMER_SICKLE', glyph: '☭', label: 'Communist Emblem', category: 'POLITICAL' },
-  { id: 'HAND_PALM', glyph: '✋', label: 'Hand (Palm)', category: 'POLITICAL' },
+  // Political & Civic Symbols
+  { id: 'HAMMER_SICKLE', glyph: '☭', label: 'Communist', category: 'POLITICAL' },
+  { id: 'HAND_PALM', glyph: '✋', label: 'Hand', category: 'POLITICAL' },
   { id: 'LOTUS', glyph: '🪷', label: 'Lotus', category: 'POLITICAL' },
   { id: 'ELEPHANT_PARTY', glyph: '🐘', label: 'Elephant', category: 'POLITICAL' },
   { id: 'BICYCLE', glyph: '🚲', label: 'Bicycle', category: 'POLITICAL' },
-  { id: 'RISING_SUN', glyph: '☀', label: 'Rising Sun', category: 'POLITICAL' },
-  { id: 'TWO_LEAVES', glyph: '🌿', label: 'Two Leaves', category: 'POLITICAL' },
+  { id: 'RISING_SUN', glyph: '☀️', label: 'Sun', category: 'POLITICAL' },
+  { id: 'TWO_LEAVES', glyph: '🌿', label: 'Leaves', category: 'POLITICAL' },
   { id: 'BROOM', glyph: '🧹', label: 'Broom', category: 'POLITICAL' },
+  { id: 'TORCH_FLAME', glyph: '🔥', label: 'Torch', category: 'POLITICAL' },
 
-  // Classic Strategy Emblems
-  { id: 'CROWN', glyph: '👑', label: 'Crown', category: 'CULTURAL' },
-  { id: 'SHIELD', glyph: '🛡', label: 'Shield', category: 'CULTURAL' },
+  // Houses & Community Building
+  { id: 'HOUSE', glyph: '🏠', label: 'House', category: 'HOUSES' },
+  { id: 'HOME_GARDEN', glyph: '🏡', label: 'Home', category: 'HOUSES' },
+  { id: 'FORT_CASTLE', glyph: '🏰', label: 'Fort', category: 'HOUSES' },
+  { id: 'CIVIC_HALL', glyph: '🏛️', label: 'Hall', category: 'HOUSES' },
+  { id: 'CITY_TOWER', glyph: '🏙️', label: 'City', category: 'HOUSES' },
+
+  // Flowers & Nature
+  { id: 'HIBISCUS', glyph: '🌺', label: 'Hibiscus', category: 'FLOWERS' },
+  { id: 'CHERRY_BLOSSOM', glyph: '🌸', label: 'Blossom', category: 'FLOWERS' },
+  { id: 'SUNFLOWER', glyph: '🌻', label: 'Sunflower', category: 'FLOWERS' },
+  { id: 'ROSE', glyph: '🌹', label: 'Rose', category: 'FLOWERS' },
+  { id: 'TULIP', glyph: '🌷', label: 'Tulip', category: 'FLOWERS' },
+  { id: 'BOUQUET', glyph: '💐', label: 'Bouquet', category: 'FLOWERS' },
+
+  // Universal & Fun Icons
+  { id: 'STAR', glyph: '★', label: 'Star', category: 'FUN' },
+  { id: 'HEART_RED', glyph: '❤️', label: 'Heart', category: 'FUN' },
+  { id: 'PEACE_DOVE', glyph: '🕊️', label: 'Dove', category: 'FUN' },
+  { id: 'CROWN', glyph: '👑', label: 'Crown', category: 'FUN' },
+  { id: 'SHIELD', glyph: '🛡️', label: 'Shield', category: 'FUN' },
+  { id: 'TROPHY', glyph: '🏆', label: 'Trophy', category: 'FUN' },
 ];
 
 export const BULLET_CATEGORIES: Array<{
@@ -59,13 +79,13 @@ export const BULLET_CATEGORIES: Array<{
   label: string;
   defaultSymbol: BulletSymbolId;
 }> = [
-  { id: 'BULLET', label: 'Bullets', defaultSymbol: 'BULLET_ROUND' },
   { id: 'MISSILE', label: 'Missiles', defaultSymbol: 'MISSILE_ROCKET' },
+  { id: 'BULLET', label: 'Bullets', defaultSymbol: 'BULLET_ROUND' },
   { id: 'SOLDIERS', label: 'Soldiers', defaultSymbol: 'SOLDIER_HELMET' },
   { id: 'PILGRIMS', label: 'Pilgrims', defaultSymbol: 'PILGRIM_WALKER' },
   { id: 'FOLLOWERS', label: 'Followers', defaultSymbol: 'FOLLOWER_BADGE' },
   { id: 'MONEY', label: 'Money / Funds', defaultSymbol: 'MONEY_COIN' },
-  { id: 'PEACE_ENVOYS', label: 'Peace Envoys', defaultSymbol: 'PEACE_WING' },
+  { id: 'PEACE_ENVOYS', label: 'Peace / Flowers', defaultSymbol: 'FLOWER_UNIT' },
 ];
 
 export const BULLET_SYMBOLS: Array<{
@@ -73,18 +93,22 @@ export const BULLET_SYMBOLS: Array<{
   glyph: string;
   label: string;
 }> = [
-  { id: 'DART', glyph: '➤', label: 'Dart Arrow' },
-  { id: 'BULLET_ROUND', glyph: '🔸', label: 'Bullet' },
   { id: 'MISSILE_ROCKET', glyph: '🚀', label: 'Missile' },
+  { id: 'DART', glyph: '➤', label: 'Arrow' },
+  { id: 'BULLET_ROUND', glyph: '🔸', label: 'Bullet' },
   { id: 'SOLDIER_HELMET', glyph: '🪖', label: 'Soldier' },
   { id: 'PILGRIM_WALKER', glyph: '🚶', label: 'Pilgrim' },
   { id: 'FOLLOWER_BADGE', glyph: '👥', label: 'Followers' },
-  { id: 'MONEY_COIN', glyph: '₹', label: 'Money / Rupee' },
+  { id: 'MONEY_COIN', glyph: '₹', label: 'Rupee' },
+  { id: 'HOUSE_UNIT', glyph: '🏠', label: 'House' },
+  { id: 'FLOWER_UNIT', glyph: '🌸', label: 'Flower' },
+  { id: 'ROSE_UNIT', glyph: '🌹', label: 'Rose' },
   { id: 'STAR_SHOT', glyph: '★', label: 'Star' },
-  { id: 'CRESCENT_SHOT', glyph: '☾', label: 'Crescent' },
-  { id: 'HEART_PULSE', glyph: '♥', label: 'Heart' },
-  { id: 'PEACE_WING', glyph: '🕊', label: 'Dove' },
-  { id: 'LIGHTNING_BOLT', glyph: '⚡', label: 'Lightning' },
+  { id: 'CRESCENT_SHOT', glyph: '☪️', label: 'Crescent' },
+  { id: 'HEART_PULSE', glyph: '❤️', label: 'Heart' },
+  { id: 'PEACE_WING', glyph: '🕊️', label: 'Dove' },
+  { id: 'LIGHTNING_BOLT', glyph: '⚡', label: 'Bolt' },
+  { id: 'FLAME_UNIT', glyph: '🔥', label: 'Flame' },
 ];
 
 export const BULLET_COLOR_OPTIONS: Array<{
@@ -188,76 +212,47 @@ export interface FestiveEventMeta {
 }
 
 export const FESTIVE_EVENTS_META: FestiveEventMeta[] = [
-  {
-    id: 'EID',
-    nameKey: 'eidName',
-    descKey: 'eidDesc',
-    accentHex: '#059669',
-    glyph: '☪',
-  },
-  {
-    id: 'CHRISTMAS',
-    nameKey: 'christmasName',
-    descKey: 'christmasDesc',
-    accentHex: '#DC2626',
-    glyph: '✝',
-  },
-  {
-    id: 'GURPURAB',
-    nameKey: 'gurpurabName',
-    descKey: 'gurpurabDesc',
-    accentHex: '#D97706',
-    glyph: '☬',
-  },
-  {
-    id: 'BUDDHA_PURNIMA',
-    nameKey: 'buddhaName',
-    descKey: 'buddhaDesc',
-    accentHex: '#2563EB',
-    glyph: '☸',
-  },
-  {
-    id: 'DIWALI',
-    nameKey: 'diwaliName',
-    descKey: 'diwaliDesc',
-    accentHex: '#EA580C',
-    glyph: '🪔',
-  },
-  {
-    id: 'HOLI',
-    nameKey: 'holiName',
-    descKey: 'holiDesc',
-    accentHex: '#DB2777',
-    glyph: '🎨',
-  },
-  {
-    id: 'HARVEST',
-    nameKey: 'harvestName',
-    descKey: 'harvestDesc',
-    accentHex: '#0D9488',
-    glyph: '🌾',
-  },
-  {
-    id: 'NONE',
-    nameKey: 'classicName',
-    descKey: 'classicDesc',
-    accentHex: '#475569',
-    glyph: '🇮🇳',
-  },
+  { id: 'EID', nameKey: 'eidName', descKey: 'eidDesc', accentHex: '#059669', glyph: '☪️' },
+  { id: 'CHRISTMAS', nameKey: 'christmasName', descKey: 'christmasDesc', accentHex: '#DC2626', glyph: '✝️' },
+  { id: 'GURPURAB', nameKey: 'gurpurabName', descKey: 'gurpurabDesc', accentHex: '#D97706', glyph: '☬' },
+  { id: 'BUDDHA_PURNIMA', nameKey: 'buddhaName', descKey: 'buddhaDesc', accentHex: '#2563EB', glyph: '☸️' },
+  { id: 'DIWALI', nameKey: 'diwaliName', descKey: 'diwaliDesc', accentHex: '#EA580C', glyph: '🪔' },
+  { id: 'HOLI', nameKey: 'holiName', descKey: 'holiDesc', accentHex: '#DB2777', glyph: '🎨' },
+  { id: 'HARVEST', nameKey: 'harvestName', descKey: 'harvestDesc', accentHex: '#0D9488', glyph: '🌾' },
+  { id: 'NONE', nameKey: 'classicName', descKey: 'classicDesc', accentHex: '#475569', glyph: '🇮🇳' },
 ];
 
-export function getDistrictSymbolGlyph(symbolId: DistrictSymbolId): string {
+export function getDistrictSymbolGlyph(
+  symbolId: DistrictSymbolId,
+  customEmoji?: string
+): string {
+  if (customEmoji && customEmoji.trim().length > 0) return customEmoji.trim();
   return DISTRICT_SYMBOLS.find((s) => s.id === symbolId)?.glyph ?? '★';
 }
 
-export function getBulletSymbolGlyph(symbolId: BulletSymbolId): string {
-  return BULLET_SYMBOLS.find((s) => s.id === symbolId)?.glyph ?? '➤';
+export function getBulletSymbolGlyph(
+  symbolId: BulletSymbolId,
+  customEmoji?: string
+): string {
+  if (customEmoji && customEmoji.trim().length > 0) return customEmoji.trim();
+  return BULLET_SYMBOLS.find((s) => s.id === symbolId)?.glyph ?? '🚀';
+}
+
+/**
+ * Resolves effective Team IDs so any players sharing the SAME Symbol + Color
+ * automatically become teammates!
+ */
+export function computeSymbolColorSignature(p: {
+  districtSymbol: DistrictSymbolId;
+  customDistrictEmoji?: string;
+  colorKey: PlayerColorKey;
+}): string {
+  const glyph = getDistrictSymbolGlyph(p.districtSymbol, p.customDistrictEmoji);
+  return `${glyph}::${p.colorKey}`;
 }
 
 export function getFactionPalettes(
-  profileOrColorKey:
-    | PlayerProfile
-    | PlayerColorKey,
+  profileOrColorKey: PlayerProfile | PlayerColorKey,
   participants: MatchParticipant[] = []
 ): Record<FactionId, FactionPalette> {
   const isProfile = typeof profileOrColorKey !== 'string';
@@ -273,36 +268,49 @@ export function getFactionPalettes(
     : 'STAR';
   const playerBulletSym: BulletSymbolId = isProfile
     ? profileOrColorKey.bulletSymbol
-    : 'DART';
+    : 'MISSILE_ROCKET';
   const playerBulletColor: string =
     isProfile && profileOrColorKey.bulletColorHex !== 'MATCH_DISTRICT'
       ? profileOrColorKey.bulletColorHex
       : playerCol.darkHex;
 
-  // Pick 3 non-clashing distinct rival palettes
-  const fallbackPool: PlayerColorKey[] = [
-    'ROSE_MAGENTA',
-    'EMERALD_GREEN',
-    'AMBER_GOLD',
-    'ROYAL_PURPLE',
-    'CRIMSON_RED',
-    'TEAL_LAGOON',
-    'PEACOCK_BLUE',
-    'SAFFRON_ORANGE',
-  ].filter((k) => k !== playerColorKey) as PlayerColorKey[];
+  const fallbackPool: PlayerColorKey[] = (
+    Object.keys(PLAYER_COLOR_PALETTES) as PlayerColorKey[]
+  ).filter((k) => k !== playerColorKey);
 
-  const r1Col = PLAYER_COLOR_PALETTES[fallbackPool[0]];
-  const r2Col = PLAYER_COLOR_PALETTES[fallbackPool[1]];
-  const r3Col = PLAYER_COLOR_PALETTES[fallbackPool[2]];
+  const buildRivalPalette = (
+    fid: 'rival_1' | 'rival_2' | 'rival_3',
+    fallbackIdx: number,
+    defaultSym: DistrictSymbolId,
+    defaultBullet: BulletSymbolId,
+    defaultEmblem: FactionPalette['emblem'],
+    defaultProjectile: FactionPalette['projectile']
+  ): FactionPalette => {
+    const part = participants.find((p) => p.factionId === fid);
+    const colKey = part?.colorKey ?? fallbackPool[fallbackIdx];
+    const col = PLAYER_COLOR_PALETTES[colKey] ?? PLAYER_COLOR_PALETTES[fallbackPool[fallbackIdx]];
+    return {
+      id: fid,
+      name: part?.displayName ?? fid,
+      teamId: part?.teamId ?? `team_${fid}`,
+      ...col,
+      emblem: defaultEmblem,
+      districtSymbol: part?.districtSymbol ?? defaultSym,
+      customDistrictEmoji: part?.customDistrictEmoji,
+      bulletSymbol: part?.bulletSymbol ?? defaultBullet,
+      customBulletEmoji: part?.customBulletEmoji,
+      bulletColorHex: part?.bulletColorHex ?? col.darkHex,
+      projectile: defaultProjectile,
+    };
+  };
 
-  const p1 = participants.find((p) => p.factionId === 'rival_1');
-  const p2 = participants.find((p) => p.factionId === 'rival_2');
-  const p3 = participants.find((p) => p.factionId === 'rival_3');
+  const pSelf = participants.find((p) => p.factionId === 'player');
 
   return {
     neutral: {
       id: 'neutral',
       name: 'Neutral',
+      teamId: 'team_neutral',
       baseHex: '#94A3B8',
       lightHex: '#CBD5E1',
       darkHex: '#475569',
@@ -316,50 +324,22 @@ export function getFactionPalettes(
     player: {
       id: 'player',
       name: isProfile ? profileOrColorKey.displayName : 'You',
+      teamId: pSelf?.teamId ?? 'team_player',
       ...playerCol,
       emblem: 'PEACOCK',
       districtSymbol: playerDistrictSym,
+      customDistrictEmoji: isProfile ? profileOrColorKey.customDistrictEmoji : undefined,
       bulletSymbol: playerBulletSym,
+      customBulletEmoji: isProfile ? profileOrColorKey.customBulletEmoji : undefined,
       bulletColorHex: playerBulletColor,
       projectile: 'GARUDA_DART',
     },
-    rival_1: {
-      id: 'rival_1',
-      name: p1?.displayName ?? 'Rival 1',
-      ...r1Col,
-      emblem: 'TIGER',
-      districtSymbol: p1?.districtSymbol ?? 'CRESCENT',
-      bulletSymbol: p1?.bulletSymbol ?? 'BULLET_ROUND',
-      bulletColorHex: p1?.bulletColorHex ?? r1Col.darkHex,
-      projectile: 'CRESCENT_WAVE',
-    },
-    rival_2: {
-      id: 'rival_2',
-      name: p2?.displayName ?? 'Rival 2',
-      ...r2Col,
-      emblem: 'ELEPHANT',
-      districtSymbol: p2?.districtSymbol ?? 'CROSS',
-      bulletSymbol: p2?.bulletSymbol ?? 'STAR_SHOT',
-      bulletColorHex: p2?.bulletColorHex ?? r2Col.darkHex,
-      projectile: 'SPEAR_NODE',
-    },
-    rival_3: {
-      id: 'rival_3',
-      name: p3?.displayName ?? 'Rival 3',
-      ...r3Col,
-      emblem: 'LION',
-      districtSymbol: p3?.districtSymbol ?? 'DHARMA_WHEEL',
-      bulletSymbol: p3?.bulletSymbol ?? 'MISSILE_ROCKET',
-      bulletColorHex: p3?.bulletColorHex ?? r3Col.darkHex,
-      projectile: 'SURYA_ORB',
-    },
+    rival_1: buildRivalPalette('rival_1', 0, 'CRESCENT', 'BULLET_ROUND', 'TIGER', 'CRESCENT_WAVE'),
+    rival_2: buildRivalPalette('rival_2', 1, 'HOUSE', 'HOUSE_UNIT', 'ELEPHANT', 'SPEAR_NODE'),
+    rival_3: buildRivalPalette('rival_3', 2, 'HIBISCUS', 'FLOWER_UNIT', 'LION', 'SURYA_ORB'),
   };
 }
 
-/**
- * Pluralistic Indian Historical & Regional Commanders representing India's
- * Muslims, Hindus, Christians, Sikhs, Buddhists, Parsis, and Northeast traditions.
- */
 export const INDIAN_GENERALS: GeneralItem[] = [
   {
     id: 'kunjali_marakkar',
@@ -508,110 +488,80 @@ interface AuthenticPlayerSeed {
   state: string;
   district?: string;
   symbol: DistrictSymbolId;
+  colorKey: PlayerColorKey;
   bullet: BulletSymbolId;
-  bg: string;
 }
 
 /**
- * Rich, realistic Indian player names across all communities & naming styles:
- * - 1 & 2 letter initials at the front, middle, or back
- * - Father's name & ancestral place name variants
- * - Authentic Muslim names (Sayyid + Thangal, Thangal without Sayyid, Sayyid without Thangal,
- *   Musliyar, Hudawi, Wafi, Baqavi, plus pan-Indian Muslim names)
- * - Authentic Hindu names (Nair, Menon, Pillai, Kurup, Iyer, Reddy, Sharma, Patel, Chatterjee, etc.)
- * - Authentic Christian names (Mathew, Chacko, Kurian, D'Souza, Fernandes, Sangma, Ao, etc.)
- * - Authentic Sikh, Buddhist, Jain & Parsi names
+ * Diverse pan-India player pool across all states & scripts:
+ * - Hindi names in English AND Devanagari
+ * - Gujarati names (Patel, Desai, Shah, Jadeja, Mehta)
+ * - Malayalam names in English AND Malayalam script
+ * - Authentic Muslim names (Sayyid + Thangal, Thangal, Musliyar, Hudawi, Wafi, Baqavi, pan-India)
+ * - Hindu, Christian, Sikh, Buddhist, Parsi, Jain & Northeast names with front/mid/back initials
  */
 const AUTHENTIC_PLAYER_POOL: AuthenticPlayerSeed[] = [
-  // Kerala & South Muslim (Sayyid / Thangal / Musliyar / Hudawi / Wafi / Baqavi / Initials / Place)
-  { name: 'Sayyid Mohammed Shihab Thangal', state: 'Kerala', district: 'Malappuram', symbol: 'CRESCENT', bullet: 'STAR_SHOT', bg: '#059669' },
-  { name: 'Mohammed Ali Thangal', state: 'Kerala', district: 'Kozhikode', symbol: 'CRESCENT', bullet: 'CRESCENT_SHOT', bg: '#0D9488' },
-  { name: 'Sayyid Hashim', state: 'Kerala', district: 'Kannur', symbol: 'STAR', bullet: 'DART', bg: '#047857' },
-  { name: 'Abubakar Musliyar', state: 'Kerala', district: 'Kasaragod', symbol: 'CRESCENT', bullet: 'PEACE_WING', bg: '#0F766E' },
-  { name: 'K.T. Abdurahman Musliyar', state: 'Kerala', district: 'Palakkad', symbol: 'STAR', bullet: 'BULLET_ROUND', bg: '#15803D' },
-  { name: 'Rashid Hudawi', state: 'Kerala', district: 'Malappuram', symbol: 'CRESCENT', bullet: 'STAR_SHOT', bg: '#0369A1' },
-  { name: 'Nisar Wafi', state: 'Kerala', district: 'Thrissur', symbol: 'CRESCENT', bullet: 'LIGHTNING_BOLT', bg: '#1D4ED8' },
-  { name: 'Muhammed Saeed Baqavi', state: 'Kerala', district: 'Thrissur', symbol: 'STAR', bullet: 'CRESCENT_SHOT', bg: '#047857' },
-  { name: 'Junaid Baqavi', state: 'Tamil Nadu', district: 'Vellore', symbol: 'CRESCENT', bullet: 'DART', bg: '#0F766E' },
-  { name: 'Shuhaib Wafi', state: 'Kerala', district: 'Ernakulam', symbol: 'PEACE_DOVE', bullet: 'PEACE_WING', bg: '#0284C7' },
-  { name: 'Faisal Hudawi', state: 'Kerala', district: 'Wayanad', symbol: 'STAR', bullet: 'MISSILE_ROCKET', bg: '#059669' },
-  { name: 'Saeed Thrissur', state: 'Kerala', district: 'Thrissur', symbol: 'CRESCENT', bullet: 'DART', bg: '#0D9488' },
-  { name: 'Anwar Kozhikode', state: 'Kerala', district: 'Kozhikode', symbol: 'TWO_LEAVES', bullet: 'BULLET_ROUND', bg: '#16A34A' },
-  { name: 'M.A. Kareem', state: 'Kerala', district: 'Alappuzha', symbol: 'HAMMER_SICKLE', bullet: 'STAR_SHOT', bg: '#DC2626' },
-  { name: 'Fathima M.A.', state: 'Kerala', district: 'Kollam', symbol: 'CRESCENT', bullet: 'HEART_PULSE', bg: '#BE185D' },
-  { name: 'Ibrahim Kutty', state: 'Kerala', district: 'Kottayam', symbol: 'HAND_PALM', bullet: 'PILGRIM_WALKER', bg: '#2563EB' },
-  { name: 'Mohammed K. Ali', state: 'Telangana', district: 'Hyderabad', symbol: 'CRESCENT', bullet: 'DART', bg: '#0F766E' },
+  // Hindi / North India (English + Devanagari)
+  { name: 'रवि शर्मा', state: 'Uttar Pradesh', district: 'Lucknow', symbol: 'HOUSE', colorKey: 'SAFFRON_ORANGE', bullet: 'HOUSE_UNIT' },
+  { name: 'अंकिता सिंह', state: 'Bihar', district: 'Patna', symbol: 'CHERRY_BLOSSOM', colorKey: 'ROSE_MAGENTA', bullet: 'FLOWER_UNIT' },
+  { name: 'अमित गुप्ता', state: 'Delhi', district: 'New Delhi', symbol: 'BROOM', colorKey: 'PEACOCK_BLUE', bullet: 'MISSILE_ROCKET' },
+  { name: 'दीपक यादव', state: 'Uttar Pradesh', district: 'Varanasi', symbol: 'BICYCLE', colorKey: 'CRIMSON_RED', bullet: 'BULLET_ROUND' },
+  { name: 'प्रिया वर्मा', state: 'Madhya Pradesh', district: 'Bhopal', symbol: 'ROSE', colorKey: 'ROYAL_PURPLE', bullet: 'ROSE_UNIT' },
+  { name: 'Aarav Sharma', state: 'Uttarakhand', district: 'Dehradun', symbol: 'OM', colorKey: 'SAFFRON_ORANGE', bullet: 'FLAME_UNIT' },
+  { name: 'S.K. Mishra', state: 'Uttar Pradesh', district: 'Agra', symbol: 'LOTUS', colorKey: 'AMBER_GOLD', bullet: 'MISSILE_ROCKET' },
+  { name: 'Neha Tiwari', state: 'Madhya Pradesh', district: 'Indore', symbol: 'SUNFLOWER', colorKey: 'EMERALD_GREEN', bullet: 'FLOWER_UNIT' },
+  { name: 'Pradeep Kumar Verma', state: 'Uttar Pradesh', district: 'Kanpur Nagar', symbol: 'ELEPHANT_PARTY', colorKey: 'INDIGO_NAVY', bullet: 'DART' },
+  { name: 'Vikram Singh Rathore', state: 'Rajasthan', district: 'Udaipur', symbol: 'FORT_CASTLE', colorKey: 'CRIMSON_RED', bullet: 'SOLDIER_HELMET' },
+  { name: 'Nisha Jaipur', state: 'Rajasthan', district: 'Jaipur', symbol: 'CROWN', colorKey: 'ROSE_MAGENTA', bullet: 'STAR_SHOT' },
 
-  // Pan-India Muslim
-  { name: 'Syed Irfan Ali', state: 'Uttar Pradesh', district: 'Lucknow', symbol: 'CRESCENT', bullet: 'STAR_SHOT', bg: '#047857' },
-  { name: 'Zoya Lucknow', state: 'Uttar Pradesh', district: 'Prayagraj', symbol: 'STAR', bullet: 'PEACE_WING', bg: '#7C3AED' },
-  { name: 'Tariq Anwar', state: 'Bihar', district: 'Patna', symbol: 'HAND_PALM', bullet: 'FOLLOWER_BADGE', bg: '#2563EB' },
-  { name: 'Aisha Siddiqui', state: 'Delhi', district: 'Central Delhi', symbol: 'PEACE_DOVE', bullet: 'HEART_PULSE', bg: '#DB2777' },
-  { name: 'Imran Qureshi', state: 'Maharashtra', district: 'Nagpur', symbol: 'CRESCENT', bullet: 'MISSILE_ROCKET', bg: '#0D9488' },
-  { name: 'Shabana Begum', state: 'Madhya Pradesh', district: 'Bhopal', symbol: 'STAR', bullet: 'MONEY_COIN', bg: '#B45309' },
-  { name: 'Bilal Ansari', state: 'Uttar Pradesh', district: 'Varanasi', symbol: 'BICYCLE', bullet: 'BULLET_ROUND', bg: '#DC2626' },
-  { name: 'Farooq Dar', state: 'Jammu and Kashmir', district: 'Srinagar', symbol: 'CRESCENT', bullet: 'LIGHTNING_BOLT', bg: '#0369A1' },
+  // Gujarati Names
+  { name: 'Jignesh Patel', state: 'Gujarat', district: 'Ahmedabad', symbol: 'HOUSE', colorKey: 'AMBER_GOLD', bullet: 'HOUSE_UNIT' },
+  { name: 'Kajal Desai', state: 'Gujarat', district: 'Surat', symbol: 'HIBISCUS', colorKey: 'ROSE_MAGENTA', bullet: 'FLOWER_UNIT' },
+  { name: 'Harshvardhan Jadeja', state: 'Gujarat', district: 'Rajkot', symbol: 'SHIELD', colorKey: 'CRIMSON_RED', bullet: 'MISSILE_ROCKET' },
+  { name: 'Dhruv Mehta', state: 'Gujarat', district: 'Vadodara', symbol: 'CIVIC_HALL', colorKey: 'TEAL_LAGOON', bullet: 'MONEY_COIN' },
+  { name: 'Binal Shah', state: 'Gujarat', district: 'Gandhinagar', symbol: 'PEACE_DOVE', colorKey: 'PEACOCK_BLUE', bullet: 'PEACE_WING' },
 
-  // Kerala & South Hindu (Nair, Menon, Pillai, Kurup, Iyer, Reddy, Naidu + Initials front/back/middle)
-  { name: 'K.P. Rajesh Nair', state: 'Kerala', district: 'Thiruvananthapuram', symbol: 'OM', bullet: 'DART', bg: '#EA580C' },
-  { name: 'Kavitha Menon', state: 'Kerala', district: 'Ernakulam', symbol: 'DIYA', bullet: 'STAR_SHOT', bg: '#D97706' },
-  { name: 'Arjun K.P.', state: 'Kerala', district: 'Pathanamthitta', symbol: 'LOTUS', bullet: 'SOLDIER_HELMET', bg: '#EA580C' },
-  { name: 'Ramesh P. Menon', state: 'Kerala', district: 'Palakkad', symbol: 'HAMMER_SICKLE', bullet: 'STAR_SHOT', bg: '#DC2626' },
-  { name: 'V.K. Pillai', state: 'Kerala', district: 'Kollam', symbol: 'OM', bullet: 'BULLET_ROUND', bg: '#B45309' },
-  { name: 'Suresh Kurup', state: 'Kerala', district: 'Alappuzha', symbol: 'SHIELD', bullet: 'DART', bg: '#4338CA' },
-  { name: 'Meera Madurai', state: 'Tamil Nadu', district: 'Madurai', symbol: 'RISING_SUN', bullet: 'LIGHTNING_BOLT', bg: '#DC2626' },
-  { name: 'T.V. Subramanian', state: 'Tamil Nadu', district: 'Chennai', symbol: 'OM', bullet: 'STAR_SHOT', bg: '#EA580C' },
-  { name: 'Karthik S.R.', state: 'Tamil Nadu', district: 'Coimbatore', symbol: 'TWO_LEAVES', bullet: 'MONEY_COIN', bg: '#16A34A' },
-  { name: 'B.S. Venkatesh', state: 'Karnataka', district: 'Bengaluru Urban', symbol: 'LOTUS', bullet: 'MISSILE_ROCKET', bg: '#D97706' },
-  { name: 'Raghavan Mysore', state: 'Karnataka', district: 'Mysuru', symbol: 'ELEPHANT_PARTY', bullet: 'SOLDIER_HELMET', bg: '#7C3AED' },
-  { name: 'Katuri Srinivas', state: 'Andhra Pradesh', district: 'Guntur', symbol: 'BICYCLE', bullet: 'DART', bg: '#CA8A04' },
-  { name: 'Ananya Reddy', state: 'Telangana', district: 'Warangal', symbol: 'OM', bullet: 'STAR_SHOT', bg: '#BE185D' },
+  // Malayalam Script & Kerala / South Muslim & Diverse Names
+  { name: 'സഈദ് തൃശ്ശൂർ', state: 'Kerala', district: 'Thrissur', symbol: 'CRESCENT', colorKey: 'EMERALD_GREEN', bullet: 'CRESCENT_SHOT' },
+  { name: 'രാഹുൽ നായർ', state: 'Kerala', district: 'Ernakulam', symbol: 'HAMMER_SICKLE', colorKey: 'CRIMSON_RED', bullet: 'STAR_SHOT' },
+  { name: 'ഫാത്തിമ എം.എ.', state: 'Kerala', district: 'Malappuram', symbol: 'HIBISCUS', colorKey: 'ROSE_MAGENTA', bullet: 'FLOWER_UNIT' },
+  { name: 'ആഷിഖ് വാഫി', state: 'Kerala', district: 'Kozhikode', symbol: 'HOUSE', colorKey: 'TEAL_LAGOON', bullet: 'HOUSE_UNIT' },
+  { name: 'Sayyid Mohammed Shihab Thangal', state: 'Kerala', district: 'Malappuram', symbol: 'CRESCENT', colorKey: 'EMERALD_GREEN', bullet: 'CRESCENT_SHOT' },
+  { name: 'Mohammed Ali Thangal', state: 'Kerala', district: 'Kozhikode', symbol: 'TWO_LEAVES', colorKey: 'EMERALD_GREEN', bullet: 'STAR_SHOT' },
+  { name: 'Sayyid Hashim', state: 'Kerala', district: 'Kannur', symbol: 'STAR', colorKey: 'TEAL_LAGOON', bullet: 'MISSILE_ROCKET' },
+  { name: 'Abubakar Musliyar', state: 'Kerala', district: 'Kasaragod', symbol: 'CRESCENT', colorKey: 'EMERALD_GREEN', bullet: 'PEACE_WING' },
+  { name: 'K.T. Abdurahman Musliyar', state: 'Kerala', district: 'Palakkad', symbol: 'HOME_GARDEN', colorKey: 'TEAL_LAGOON', bullet: 'HOUSE_UNIT' },
+  { name: 'Rashid Hudawi', state: 'Kerala', district: 'Malappuram', symbol: 'CRESCENT', colorKey: 'PEACOCK_BLUE', bullet: 'STAR_SHOT' },
+  { name: 'Nisar Wafi', state: 'Kerala', district: 'Thrissur', symbol: 'TORCH_FLAME', colorKey: 'INDIGO_NAVY', bullet: 'LIGHTNING_BOLT' },
+  { name: 'Muhammed Saeed Baqavi', state: 'Kerala', district: 'Thrissur', symbol: 'PEACE_DOVE', colorKey: 'EMERALD_GREEN', bullet: 'PEACE_WING' },
+  { name: 'K.P. Rajesh Nair', state: 'Kerala', district: 'Thiruvananthapuram', symbol: 'OM', colorKey: 'SAFFRON_ORANGE', bullet: 'MISSILE_ROCKET' },
+  { name: 'Ramesh P. Menon', state: 'Kerala', district: 'Palakkad', symbol: 'HAMMER_SICKLE', colorKey: 'CRIMSON_RED', bullet: 'FLAME_UNIT' },
+  { name: 'Arjun K.P.', state: 'Kerala', district: 'Pathanamthitta', symbol: 'HOUSE', colorKey: 'PEACOCK_BLUE', bullet: 'HOUSE_UNIT' },
+  { name: 'A.K. Thomas', state: 'Kerala', district: 'Kottayam', symbol: 'CROSS', colorKey: 'PEACOCK_BLUE', bullet: 'PEACE_WING' },
+  { name: 'Annamma Kurian', state: 'Kerala', district: 'Thrissur', symbol: 'TULIP', colorKey: 'ROSE_MAGENTA', bullet: 'FLOWER_UNIT' },
 
-  // Christian (Kerala, Goa, Tamil Nadu, Northeast, Mumbai)
-  { name: 'A.K. Thomas', state: 'Kerala', district: 'Kottayam', symbol: 'CROSS', bullet: 'PEACE_WING', bg: '#2563EB' },
-  { name: 'Joseph T.V.', state: 'Kerala', district: 'Idukki', symbol: 'CROSS', bullet: 'DART', bg: '#1D4ED8' },
-  { name: 'George M. Varghese', state: 'Kerala', district: 'Ernakulam', symbol: 'HAND_PALM', bullet: 'BULLET_ROUND', bg: '#0284C7' },
-  { name: 'K.J. Chacko', state: 'Kerala', district: 'Pathanamthitta', symbol: 'CROSS', bullet: 'PILGRIM_WALKER', bg: '#3730A3' },
-  { name: 'Annamma Kurian', state: 'Kerala', district: 'Thrissur', symbol: 'PEACE_DOVE', bullet: 'HEART_PULSE', bg: '#4338CA' },
-  { name: 'Francis D\'Souza', state: 'Goa', district: 'North Goa', symbol: 'CROSS', bullet: 'MONEY_COIN', bg: '#2563EB' },
-  { name: 'Maria Fernandes', state: 'Goa', district: 'South Goa', symbol: 'CROSS', bullet: 'PEACE_WING', bg: '#0D9488' },
-  { name: 'Xavier Arockiam', state: 'Tamil Nadu', district: 'Thoothukudi', symbol: 'CROSS', bullet: 'STAR_SHOT', bg: '#1E40AF' },
-  { name: 'R.S. Sangma', state: 'Meghalaya', district: 'East Khasi Hills', symbol: 'CROSS', bullet: 'DART', bg: '#0F766E' },
-  { name: 'Lalthangliana Sailo', state: 'Mizoram', district: 'Aizawl', symbol: 'CROSS', bullet: 'SOLDIER_HELMET', bg: '#2563EB' },
-  { name: 'Neiphiu K. Ao', state: 'Nagaland', district: 'Kohima', symbol: 'SHIELD', bullet: 'MISSILE_ROCKET', bg: '#334155' },
-
-  // Sikh (Punjab, Haryana, Chandigarh, Delhi)
-  { name: 'Harpreet Singh Gill', state: 'Punjab', district: 'Amritsar', symbol: 'KHANDA', bullet: 'SOLDIER_HELMET', bg: '#D97706' },
-  { name: 'Simran Kaur Sandhu', state: 'Punjab', district: 'Ludhiana', symbol: 'KHANDA', bullet: 'LIGHTNING_BOLT', bg: '#EA580C' },
-  { name: 'M.S. Dhillon', state: 'Punjab', district: 'Jalandhar', symbol: 'KHANDA', bullet: 'DART', bg: '#B45309' },
-  { name: 'Gurpreet Amritsar', state: 'Punjab', district: 'Patiala', symbol: 'KHANDA', bullet: 'STAR_SHOT', bg: '#2563EB' },
-  { name: 'Jaswinder Singh Bajwa', state: 'Chandigarh', district: 'Chandigarh', symbol: 'BROOM', bullet: 'BULLET_ROUND', bg: '#0D9488' },
-
-  // Buddhist (Ladakh, Sikkim, Himachal, Arunachal, Maharashtra)
-  { name: 'Tenzing Darjeeling', state: 'West Bengal', district: 'Darjeeling', symbol: 'DHARMA_WHEEL', bullet: 'PEACE_WING', bg: '#4338CA' },
-  { name: 'Pema Dorjee', state: 'Arunachal Pradesh', district: 'Tawang', symbol: 'DHARMA_WHEEL', bullet: 'STAR_SHOT', bg: '#0284C7' },
-  { name: 'Karma Bhutia', state: 'Sikkim', district: 'Gangtok', symbol: 'DHARMA_WHEEL', bullet: 'DART', bg: '#0D9488' },
-  { name: 'Rigzin Norbu', state: 'Ladakh', district: 'Leh', symbol: 'DHARMA_WHEEL', bullet: 'PILGRIM_WALKER', bg: '#1D4ED8' },
-  { name: 'Siddharth Kamble', state: 'Maharashtra', district: 'Nagpur', symbol: 'DHARMA_WHEEL', bullet: 'FOLLOWER_BADGE', bg: '#2563EB' },
-  { name: 'Gautam Waghmare', state: 'Maharashtra', district: 'Chhatrapati Sambhajinagar', symbol: 'ELEPHANT_PARTY', bullet: 'STAR_SHOT', bg: '#4338CA' },
-
-  // North, West, Central, East Hindu, Jain & Parsi (Patronymics, Place names, Initials)
-  { name: 'Sachin Ramesh Kulkarni', state: 'Maharashtra', district: 'Pune', symbol: 'LOTUS', bullet: 'DART', bg: '#EA580C' },
-  { name: 'Rohan Pune', state: 'Maharashtra', district: 'Pune', symbol: 'SHIELD', bullet: 'MISSILE_ROCKET', bg: '#2563EB' },
-  { name: 'A.P. Deshmukh', state: 'Maharashtra', district: 'Nashik', symbol: 'OM', bullet: 'BULLET_ROUND', bg: '#D97706' },
-  { name: 'Cyrus Mistry', state: 'Maharashtra', district: 'Mumbai City', symbol: 'STAR', bullet: 'MONEY_COIN', bg: '#334155' },
-  { name: 'Fali Irani', state: 'Gujarat', district: 'Surat', symbol: 'DIYA', bullet: 'MONEY_COIN', bg: '#475569' },
-  { name: 'Rohan Sanghvi', state: 'Gujarat', district: 'Ahmedabad', symbol: 'LOTUS', bullet: 'PEACE_WING', bg: '#D97706' },
-  { name: 'Nisha Jaipur', state: 'Rajasthan', district: 'Jaipur', symbol: 'CROWN', bullet: 'STAR_SHOT', bg: '#DB2777' },
-  { name: 'Vikram Singh Rathore', state: 'Rajasthan', district: 'Udaipur', symbol: 'SHIELD', bullet: 'SOLDIER_HELMET', bg: '#DC2626' },
-  { name: 'Pradeep Kumar Verma', state: 'Uttar Pradesh', district: 'Kanpur Nagar', symbol: 'ELEPHANT_PARTY', bullet: 'DART', bg: '#4338CA' },
-  { name: 'S.K. Mishra', state: 'Uttar Pradesh', district: 'Agra', symbol: 'BICYCLE', bullet: 'BULLET_ROUND', bg: '#DC2626' },
-  { name: 'Subhash Chatterjee', state: 'West Bengal', district: 'Kolkata', symbol: 'TWO_LEAVES', bullet: 'STAR_SHOT', bg: '#059669' },
-  { name: 'Ananya Sen', state: 'West Bengal', district: 'Howrah', symbol: 'HAMMER_SICKLE', bullet: 'DART', bg: '#DC2626' },
-  { name: 'R.K. Patnaik', state: 'Odisha', district: 'Cuttack', symbol: 'SHIELD', bullet: 'MISSILE_ROCKET', bg: '#2563EB' },
-  { name: 'Himanta Gogoi', state: 'Assam', district: 'Dibrugarh', symbol: 'TWO_LEAVES', bullet: 'DART', bg: '#0D9488' },
-  { name: 'Mehek Kothari', state: 'Madhya Pradesh', district: 'Indore', symbol: 'PEACE_DOVE', bullet: 'STAR_SHOT', bg: '#7C3AED' },
-  { name: 'Deepak Joshi', state: 'Uttarakhand', district: 'Dehradun', symbol: 'OM', bullet: 'SOLDIER_HELMET', bg: '#EA580C' },
+  // Pan-India Muslim, Christian, Sikh, Buddhist, Marathi, Tamil, Telugu, Bengali, Northeast, Parsi
+  { name: 'Syed Irfan Ali', state: 'Uttar Pradesh', district: 'Prayagraj', symbol: 'CRESCENT', colorKey: 'EMERALD_GREEN', bullet: 'STAR_SHOT' },
+  { name: 'Aisha Siddiqui', state: 'Delhi', district: 'Central Delhi', symbol: 'HEART_RED', colorKey: 'ROSE_MAGENTA', bullet: 'HEART_PULSE' },
+  { name: 'Imran Qureshi', state: 'Maharashtra', district: 'Nagpur', symbol: 'CRESCENT', colorKey: 'TEAL_LAGOON', bullet: 'MISSILE_ROCKET' },
+  { name: 'Farooq Dar', state: 'Jammu and Kashmir', district: 'Srinagar', symbol: 'CHERRY_BLOSSOM', colorKey: 'ROYAL_PURPLE', bullet: 'FLOWER_UNIT' },
+  { name: 'Meera Madurai', state: 'Tamil Nadu', district: 'Madurai', symbol: 'RISING_SUN', colorKey: 'CRIMSON_RED', bullet: 'LIGHTNING_BOLT' },
+  { name: 'Karthik S.R.', state: 'Tamil Nadu', district: 'Coimbatore', symbol: 'TWO_LEAVES', colorKey: 'EMERALD_GREEN', bullet: 'MONEY_COIN' },
+  { name: 'B.S. Venkatesh', state: 'Karnataka', district: 'Bengaluru Urban', symbol: 'CITY_TOWER', colorKey: 'INDIGO_NAVY', bullet: 'MISSILE_ROCKET' },
+  { name: 'Ananya Reddy', state: 'Telangana', district: 'Hyderabad', symbol: 'BOUQUET', colorKey: 'ROSE_MAGENTA', bullet: 'FLOWER_UNIT' },
+  { name: 'Sachin Ramesh Kulkarni', state: 'Maharashtra', district: 'Pune', symbol: 'FORT_CASTLE', colorKey: 'SAFFRON_ORANGE', bullet: 'DART' },
+  { name: 'Cyrus Mistry', state: 'Maharashtra', district: 'Mumbai City', symbol: 'CITY_TOWER', colorKey: 'CHARCOAL_SLATE', bullet: 'MONEY_COIN' },
+  { name: 'Francis D\'Souza', state: 'Goa', district: 'North Goa', symbol: 'CROSS', colorKey: 'PEACOCK_BLUE', bullet: 'PEACE_WING' },
+  { name: 'Harpreet Singh Gill', state: 'Punjab', district: 'Amritsar', symbol: 'KHANDA', colorKey: 'AMBER_GOLD', bullet: 'SOLDIER_HELMET' },
+  { name: 'Simran Kaur Sandhu', state: 'Punjab', district: 'Ludhiana', symbol: 'KHANDA', colorKey: 'SAFFRON_ORANGE', bullet: 'LIGHTNING_BOLT' },
+  { name: 'Subhash Chatterjee', state: 'West Bengal', district: 'Kolkata', symbol: 'TWO_LEAVES', colorKey: 'EMERALD_GREEN', bullet: 'STAR_SHOT' },
+  { name: 'Ananya Sen', state: 'West Bengal', district: 'Howrah', symbol: 'HAMMER_SICKLE', colorKey: 'CRIMSON_RED', bullet: 'FLAME_UNIT' },
+  { name: 'R.K. Patnaik', state: 'Odisha', district: 'Cuttack', symbol: 'SHIELD', colorKey: 'PEACOCK_BLUE', bullet: 'MISSILE_ROCKET' },
+  { name: 'Himanta Gogoi', state: 'Assam', district: 'Guwahati', symbol: 'SUNFLOWER', colorKey: 'TEAL_LAGOON', bullet: 'FLOWER_UNIT' },
+  { name: 'R.S. Sangma', state: 'Meghalaya', district: 'East Khasi Hills', symbol: 'CROSS', colorKey: 'TEAL_LAGOON', bullet: 'PEACE_WING' },
+  { name: 'Pema Dorjee', state: 'Arunachal Pradesh', district: 'Tawang', symbol: 'DHARMA_WHEEL', colorKey: 'PEACOCK_BLUE', bullet: 'STAR_SHOT' },
+  { name: 'Rigzin Norbu', state: 'Ladakh', district: 'Leh', symbol: 'DHARMA_WHEEL', colorKey: 'INDIGO_NAVY', bullet: 'PILGRIM_WALKER' },
+  { name: 'Siddharth Kamble', state: 'Maharashtra', district: 'Nagpur', symbol: 'DHARMA_WHEEL', colorKey: 'ROYAL_PURPLE', bullet: 'FOLLOWER_BADGE' },
 ];
 
 const PERSONALITIES: Array<'RUSHER' | 'FLANKER' | 'CONSOLIDATOR' | 'OPPORTUNIST'> = [
@@ -626,20 +576,26 @@ const ABILITIES: ActiveAbilityType[] = ['AIRDROP', 'SPEED_SURGE', 'SHIELD'];
 function computeAvatarInitials(name: string): string {
   const cleaned = name.replace(/\./g, ' ').trim().split(/\s+/);
   if (cleaned.length >= 2) {
-    return (cleaned[0][0] + cleaned[cleaned.length - 1][0]).toUpperCase();
+    return (Array.from(cleaned[0])[0] + Array.from(cleaned[cleaned.length - 1])[0]).toUpperCase();
   }
-  return name.slice(0, 2).toUpperCase();
+  return Array.from(name).slice(0, 2).join('').toUpperCase();
 }
 
 /**
- * Generates realistic Indian opponents from all communities and states,
- * prioritizing players from the user's region and never exposing bot indicators.
+ * Generates diverse pan-Indian players and assigns Team IDs:
+ * - Players who share the SAME District Symbol + Color automatically become Teammates!
+ * - In TEAM_2V2, guarantees an allied partner matching your Symbol + Color vs rival squad.
  */
 export function generateRegionalOpponents(
   playerRegion: IndianRegionId,
   playerMmr: number,
   factionIds: FactionId[],
-  excludeNames: string[] = []
+  excludeNames: string[] = [],
+  playerProfile?: Pick<
+    PlayerProfile,
+    'playerColorKey' | 'districtSymbol' | 'customDistrictEmoji'
+  >,
+  matchFormat: MatchFormat = 'ARENA_4P'
 ): MatchParticipant[] {
   const sameRegionPool: AuthenticPlayerSeed[] = [];
   const otherRegionPool: AuthenticPlayerSeed[] = [];
@@ -657,15 +613,35 @@ export function generateRegionalOpponents(
   const shuffledSame = [...sameRegionPool].sort(() => Math.random() - 0.5);
   const shuffledOther = [...otherRegionPool].sort(() => Math.random() - 0.5);
 
-  // Mix 1-2 same-region players + diverse pan-India players
+  // Mix pan-India diversity: 1 local + 2 pan-India players so Hindi/Gujarati/Malayalam/all states show up!
   const combined = [
-    ...shuffledSame.slice(0, 2),
     ...shuffledOther.slice(0, 2),
-    ...shuffledSame.slice(2),
+    ...shuffledSame.slice(0, 2),
     ...shuffledOther.slice(2),
+    ...shuffledSame.slice(2),
   ];
 
-  return factionIds.map((factionId, idx) => {
+  const playerSig = playerProfile
+    ? computeSymbolColorSignature({
+        districtSymbol: playerProfile.districtSymbol,
+        customDistrictEmoji: playerProfile.customDistrictEmoji,
+        colorKey: playerProfile.playerColorKey,
+      })
+    : null;
+
+  const fallbackColorPool = (
+    Object.keys(PLAYER_COLOR_PALETTES) as PlayerColorKey[]
+  ).filter((k) => k !== playerProfile?.playerColorKey);
+
+  // In 2v2 Team mode, rival_1 is player's squadmate; in 4P Arena, ~30% chance a rival shares your Symbol+Color!
+  const autoAllyFaction: FactionId | null =
+    matchFormat === 'TEAM_2V2' && factionIds.includes('rival_1')
+      ? 'rival_1'
+      : matchFormat === 'ARENA_4P' && factionIds.length >= 3 && Math.random() < 0.32
+        ? factionIds[0]
+        : null;
+
+  const generated = factionIds.map((factionId, idx) => {
     const pick = combined[idx % combined.length];
     const st = getStateRecord(pick.state);
     const dists = getDistrictsForState(st.stateName);
@@ -674,23 +650,58 @@ export function generateRegionalOpponents(
         ? pick.district
         : dists[idx % dists.length];
 
+    const isForcedAlly = Boolean(playerProfile && factionId === autoAllyFaction);
+    const isRivalSquadMate =
+      matchFormat === 'TEAM_2V2' && (factionId === 'rival_2' || factionId === 'rival_3');
+
+    const chosenColorKey: PlayerColorKey = isForcedAlly
+      ? playerProfile!.playerColorKey
+      : isRivalSquadMate
+        ? fallbackColorPool[0]
+        : pick.colorKey === playerProfile?.playerColorKey &&
+            pick.symbol !== playerProfile.districtSymbol
+          ? fallbackColorPool[idx % fallbackColorPool.length]
+          : pick.colorKey;
+
+    const chosenSymbol: DistrictSymbolId = isForcedAlly
+      ? playerProfile!.districtSymbol
+      : isRivalSquadMate
+        ? 'SHIELD'
+        : pick.symbol;
+
+    const chosenCustomEmoji = isForcedAlly ? playerProfile!.customDistrictEmoji : undefined;
+
+    const colPalette = PLAYER_COLOR_PALETTES[chosenColorKey] ?? PLAYER_COLOR_PALETTES.PEACOCK_BLUE;
     const mmrVariance = Math.floor((Math.random() - 0.45) * 140);
-    const validSymbol = DISTRICT_SYMBOLS.some((s) => s.id === pick.symbol)
-      ? pick.symbol
-      : 'STAR';
+
+    const sig = computeSymbolColorSignature({
+      districtSymbol: chosenSymbol,
+      customDistrictEmoji: chosenCustomEmoji,
+      colorKey: chosenColorKey,
+    });
+
+    const teamId =
+      playerSig && sig === playerSig
+        ? 'team_player'
+        : isRivalSquadMate
+          ? 'team_beta'
+          : `team_${sig}`;
 
     return {
       id: `player_${factionId}_${Math.random().toString(36).slice(2, 7)}`,
       factionId,
+      teamId,
       displayName: pick.name,
       stateName: st.stateName,
       districtName,
       regionId: st.regionId,
       avatarInitials: computeAvatarInitials(pick.name),
-      avatarBg: pick.bg,
-      districtSymbol: validSymbol,
+      avatarBg: colPalette.baseHex,
+      colorKey: chosenColorKey,
+      districtSymbol: chosenSymbol,
+      customDistrictEmoji: chosenCustomEmoji,
       bulletSymbol: pick.bullet,
-      bulletColorHex: pick.bg,
+      bulletColorHex: colPalette.darkHex,
       mmr: Math.max(850, playerMmr + mmrVariance),
       stars: Math.max(12, Math.floor((playerMmr + mmrVariance) / 28)),
       equippedAbility: ABILITIES[(idx + Math.floor(Math.random() * 3)) % ABILITIES.length],
@@ -699,6 +710,22 @@ export function generateRegionalOpponents(
       _reactionDelayMs: 280 + Math.floor(Math.random() * 340),
     };
   });
+
+  // Ensure at least one opposing team exists if all opponents accidentally matched player
+  if (
+    playerSig &&
+    generated.length > 0 &&
+    generated.every((g) => g.teamId === 'team_player')
+  ) {
+    const last = generated[generated.length - 1];
+    const altCol = fallbackColorPool[0];
+    last.colorKey = altCol;
+    last.avatarBg = PLAYER_COLOR_PALETTES[altCol].baseHex;
+    last.bulletColorHex = PLAYER_COLOR_PALETTES[altCol].darkHex;
+    last.teamId = `team_${last.factionId}`;
+  }
+
+  return generated;
 }
 
 export function createInitialProfile(): PlayerProfile {
@@ -710,10 +737,15 @@ export function createInitialProfile(): PlayerProfile {
     language: 'en',
     playerColorKey: 'PEACOCK_BLUE',
     districtSymbol: 'STAR',
-    bulletCategory: 'BULLET',
-    bulletSymbol: 'DART',
+    customDistrictEmoji: '',
+    bulletCategory: 'MISSILE',
+    bulletSymbol: 'MISSILE_ROCKET',
+    customBulletEmoji: '',
     bulletColorHex: 'MATCH_DISTRICT',
     foreignAidTargetMode: 'SELECTED',
+    conqueredStates: [],
+    contestedStates: [],
+    totalIndiaWins: 0,
     levelUnlocked: 1,
     mmr: 1050,
     stars: 34,

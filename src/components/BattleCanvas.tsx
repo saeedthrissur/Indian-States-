@@ -16,6 +16,7 @@ import {
   INDIAN_GENERALS,
 } from '../data/indianProfiles';
 import {
+  areAlliedFactions,
   BattleSimulationState,
   dispatchFromNodes,
   findNodeAtPoint,
@@ -125,6 +126,8 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
       charge: number;
       ability: ActiveAbilityType;
       color: string;
+      isAlly: boolean;
+      symbolGlyph: string;
     }>;
     showTutorialHint: boolean;
     speedActive: boolean;
@@ -205,14 +208,29 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
       ctx.save();
       ctx.translate(x, y - 4);
 
+      const state = simRef.current;
+      const isAllyNode =
+        node.ownerId !== state.localFactionId &&
+        node.ownerId !== 'neutral' &&
+        areAlliedFactions(state, node.ownerId, state.localFactionId);
+
       // Selected District Ring (for Foreign Aid targeting & tap-to-dispatch)
-      if (isSelected && node.ownerId === simRef.current.localFactionId) {
-        const pulse = 29 + Math.sin(elapsedSec * 5) * 1.8;
+      if (isSelected && node.ownerId === state.localFactionId) {
+        const pulse = 32 + Math.sin(elapsedSec * 5) * 1.8;
         ctx.save();
         ctx.beginPath();
         ctx.arc(0, 0, pulse, 0, Math.PI * 2);
         ctx.setLineDash([6, 4]);
         ctx.strokeStyle = '#0F172A';
+        ctx.lineWidth = 2.8;
+        ctx.stroke();
+        ctx.restore();
+      } else if (isAllyNode) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(0, 0, 29, 0, Math.PI * 2);
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = '#16A34A';
         ctx.lineWidth = 2.6;
         ctx.stroke();
         ctx.restore();
@@ -221,7 +239,7 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
       // Shield glow ring if fortified
       if (node.shieldUntil > elapsedSec) {
         ctx.beginPath();
-        ctx.arc(0, 0, 26, 0, Math.PI * 2);
+        ctx.arc(0, 0, 29, 0, Math.PI * 2);
         ctx.strokeStyle = '#38BDF8';
         ctx.lineWidth = 3.5;
         ctx.stroke();
@@ -232,8 +250,8 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
         ctx.beginPath();
         for (let i = 0; i < 6; i++) {
           const a = (Math.PI / 3) * i - Math.PI / 6;
-          const rx = Math.cos(a) * 19;
-          const ry = Math.sin(a) * 19;
+          const rx = Math.cos(a) * 21;
+          const ry = Math.sin(a) * 21;
           if (i === 0) ctx.moveTo(rx, ry);
           else ctx.lineTo(rx, ry);
         }
@@ -251,9 +269,9 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
         const angle = hazard ? hazard.scanAngle : 0;
         ctx.rotate(angle);
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(-5, -5, 19, 10);
+        ctx.fillRect(-5, -5, 20, 10);
         ctx.beginPath();
-        ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+        ctx.arc(0, 0, 7, 0, Math.PI * 2);
         ctx.fillStyle = '#E2E8F0';
         ctx.fill();
         ctx.restore();
@@ -262,28 +280,39 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
 
       if (node.ownerId === 'neutral') {
         ctx.beginPath();
-        ctx.arc(0, 0, 15.5, 0, Math.PI * 2);
+        ctx.arc(0, 0, 16.5, 0, Math.PI * 2);
         ctx.fillStyle = '#FFFFFF';
         ctx.fill();
-        ctx.lineWidth = 2;
+        ctx.lineWidth = 2.2;
         ctx.strokeStyle = '#CBD5E1';
         ctx.stroke();
         ctx.restore();
         return;
       }
 
-      // Owned District Citadel Badge displaying the faction's chosen District Symbol
+      // Large, unmistakable Owned District Citadel Badge displaying the faction's chosen Symbol/Emoji
+      ctx.save();
+      ctx.shadowColor = 'rgba(15, 23, 42, 0.25)';
+      ctx.shadowBlur = 7;
+      ctx.shadowOffsetY = 2;
       ctx.beginPath();
-      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.arc(0, 0, 21.5, 0, Math.PI * 2);
       ctx.fillStyle = palette.darkHex;
       ctx.fill();
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = '#FFFFFF';
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.arc(0, 0, 21.5, 0, Math.PI * 2);
+      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = isAllyNode ? '#86EFAC' : '#FFFFFF';
       ctx.stroke();
 
-      const symbolGlyph = getDistrictSymbolGlyph(palette.districtSymbol);
+      const symbolGlyph = getDistrictSymbolGlyph(
+        palette.districtSymbol,
+        palette.customDistrictEmoji
+      );
       ctx.fillStyle = '#FFFFFF';
-      ctx.font = '700 17px "Plus Jakarta Sans", "Segoe UI Symbol", sans-serif';
+      ctx.font = '800 21px "Plus Jakarta Sans", "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(symbolGlyph, 0, 1);
@@ -425,12 +454,12 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
             // Clear district name pill-free label below garrison
             ctx.font = '700 11.5px "Plus Jakarta Sans", sans-serif';
             ctx.textAlign = 'center';
-            ctx.lineWidth = 3;
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
-            ctx.strokeText(node.label, node.center.x, node.center.y + 42);
+            ctx.lineWidth = 3.2;
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+            ctx.strokeText(node.label, node.center.x, node.center.y + 46);
             ctx.fillStyle =
-              node.ownerId === 'neutral' ? 'rgba(30,41,59,0.72)' : 'rgba(15,23,42,0.86)';
-            ctx.fillText(node.label, node.center.x, node.center.y + 42);
+              node.ownerId === 'neutral' ? 'rgba(30,41,59,0.72)' : 'rgba(15,23,42,0.88)';
+            ctx.fillText(node.label, node.center.x, node.center.y + 46);
           }
 
           // 4. Slow-Moving Viscous Fields & Radar Turret Perimeters
@@ -439,14 +468,15 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
               ctx.save();
               ctx.beginPath();
               ctx.arc(zone.center.x, zone.center.y, zone.radius, 0, Math.PI * 2);
-              ctx.fillStyle = 'rgba(220, 38, 38, 0.10)';
+              ctx.fillStyle = 'rgba(220, 38, 38, 0.12)';
               ctx.fill();
               ctx.setLineDash([7, 6]);
-              ctx.strokeStyle = 'rgba(220, 38, 38, 0.58)';
-              ctx.lineWidth = 2;
+              ctx.strokeStyle = 'rgba(220, 38, 38, 0.62)';
+              ctx.lineWidth = 2.2;
               ctx.stroke();
               ctx.setLineDash([]);
 
+              ctx.save();
               ctx.clip();
               ctx.fillStyle = 'rgba(185, 28, 28, 0.34)';
               const scrollY = (state.elapsedSec * 22) % 28;
@@ -468,6 +498,19 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
                   ctx.fill();
                 }
               }
+              ctx.restore();
+
+              // Crisp Slow Zone text indicator so players can read tactical slow areas clearly
+              ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.lineWidth = 3;
+              ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+              const slowLabel = t(profile.language, 'slowZoneLabel').toUpperCase();
+              ctx.strokeText(slowLabel, zone.center.x, zone.center.y);
+              ctx.fillStyle = '#B91C1C';
+              ctx.fillText(slowLabel, zone.center.x, zone.center.y);
+
               ctx.restore();
             } else if (zone.type === 'RADAR_TURRET') {
               const ownerId = zone.associatedNodeId
@@ -550,62 +593,76 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
             }
 
             if (targetNode && !dragRef.current.queuedSourceIds.includes(targetNode.id)) {
+              const targetIsFriendly = areAlliedFactions(
+                state,
+                targetNode.ownerId,
+                state.localFactionId
+              );
               ctx.beginPath();
-              ctx.arc(targetNode.center.x, targetNode.center.y - 4, 34, 0, Math.PI * 2);
-              ctx.fillStyle =
-                targetNode.ownerId === state.localFactionId
-                  ? 'rgba(34, 197, 94, 0.25)'
-                  : 'rgba(239, 68, 68, 0.25)';
+              ctx.arc(targetNode.center.x, targetNode.center.y - 4, 36, 0, Math.PI * 2);
+              ctx.fillStyle = targetIsFriendly
+                ? 'rgba(34, 197, 94, 0.26)'
+                : 'rgba(239, 68, 68, 0.26)';
               ctx.fill();
-              ctx.strokeStyle =
-                targetNode.ownerId === state.localFactionId ? '#16A34A' : '#DC2626';
-              ctx.lineWidth = 3;
+              ctx.strokeStyle = targetIsFriendly ? '#16A34A' : '#DC2626';
+              ctx.lineWidth = 3.2;
               ctx.stroke();
             }
           }
 
-          // 6. Active Marching Units (Rendered with Player & Rival Custom Bullet Symbol & Color)
+          // 6. Active Marching Missiles / Bullets / Units (Large, Glowing & Unmistakable)
           for (const u of state.units) {
             const pal = palettes[u.ownerId];
-            const glyph = getBulletSymbolGlyph(pal.bulletSymbol);
-            const directional =
-              pal.bulletSymbol === 'DART' || pal.bulletSymbol === 'MISSILE_ROCKET';
+            const glyph = getBulletSymbolGlyph(pal.bulletSymbol, pal.customBulletEmoji);
+            const isDart = pal.bulletSymbol === 'DART';
+            const isRocket =
+              pal.bulletSymbol === 'MISSILE_ROCKET' && !pal.customBulletEmoji;
+
+            // Tapered glowing comet motion trail behind flying missile/unit
+            const tailLen =
+              state.speedSurgeUntil[u.ownerId] > state.elapsedSec ? 28 : 20;
+            const tx = u.position.x - u.velocity.x * tailLen;
+            const ty = u.position.y - u.velocity.y * tailLen;
+            ctx.save();
+            const grad = ctx.createLinearGradient(tx, ty, u.position.x, u.position.y);
+            grad.addColorStop(0, 'rgba(255,255,255,0)');
+            grad.addColorStop(1, pal.bulletColorHex);
+            ctx.strokeStyle = grad;
+            ctx.lineWidth = 6;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(tx, ty);
+            ctx.lineTo(u.position.x, u.position.y);
+            ctx.stroke();
+            ctx.restore();
 
             ctx.save();
             ctx.translate(u.position.x, u.position.y);
-            if (directional) {
+            if (isDart) {
               ctx.rotate(u.angle);
+            } else if (isRocket) {
+              // Rocket emoji 🚀 points at -45deg (top-right), rotate +PI/4 so nose points straight along trajectory
+              ctx.rotate(u.angle + Math.PI / 4);
             }
 
-            // Crisp contrast halo dot
+            // Large high-contrast contrast badge so every flying missile/symbol stands out crisply
+            ctx.shadowColor = 'rgba(15, 23, 42, 0.24)';
+            ctx.shadowBlur = 5;
             ctx.beginPath();
-            ctx.arc(0, 0, 7.5, 0, Math.PI * 2);
+            ctx.arc(0, 0, 11.2, 0, Math.PI * 2);
             ctx.fillStyle = '#FFFFFF';
             ctx.fill();
-            ctx.lineWidth = 1.6;
+            ctx.shadowBlur = 0;
+            ctx.lineWidth = 2.4;
             ctx.strokeStyle = pal.bulletColorHex;
             ctx.stroke();
 
-            // Unit / Bullet symbol
+            // Crisp Missile / Bullet / Emoji Symbol
             ctx.fillStyle = pal.bulletColorHex;
-            ctx.font = '800 12px "Plus Jakarta Sans", "Segoe UI Emoji", sans-serif';
+            ctx.font = '800 15.5px "Plus Jakarta Sans", "Segoe UI Emoji", "Apple Color Emoji", sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillText(glyph, 0, 0.5);
-
-            // Speed surge wind streak
-            if (state.speedSurgeUntil[u.ownerId] > state.elapsedSec) {
-              ctx.save();
-              if (!directional) ctx.rotate(u.angle);
-              ctx.strokeStyle = pal.bulletColorHex;
-              ctx.globalAlpha = 0.7;
-              ctx.lineWidth = 1.6;
-              ctx.beginPath();
-              ctx.moveTo(-8, 0);
-              ctx.lineTo(-16, 0);
-              ctx.stroke();
-              ctx.restore();
-            }
 
             ctx.restore();
           }
@@ -640,10 +697,10 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.lineWidth = 4;
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.92)';
-            ctx.strokeText(troopText, node.center.x, node.center.y + 23);
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.94)';
+            ctx.strokeText(troopText, node.center.x, node.center.y + 27);
             ctx.fillStyle = '#0F172A';
-            ctx.fillText(troopText, node.center.x, node.center.y + 23);
+            ctx.fillText(troopText, node.center.x, node.center.y + 27);
 
             if (node.ownerId !== 'neutral' && node.troopCount >= node.maxNativeCap) {
               ctx.fillStyle = '#FFFFFF';
@@ -880,6 +937,8 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
             charge: state.abilityCharge[p.factionId] ?? 0,
             ability: p.equippedAbility,
             color: palettes[p.factionId].baseHex,
+            isAlly: areAlliedFactions(state, p.factionId, state.localFactionId),
+            symbolGlyph: getDistrictSymbolGlyph(p.districtSymbol, p.customDistrictEmoji),
           }));
 
         const selNode = state.selectedNodeId
@@ -1128,9 +1187,17 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
                     <RIcon className="w-3.5 h-3.5" />
                   </div>
                 </div>
-                <span className="text-xs font-semibold text-slate-700 max-w-[100px] truncate">
-                  {r.name}
-                </span>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-slate-700 max-w-[115px] truncate flex items-center gap-1">
+                    <span>{r.symbolGlyph}</span>
+                    <span className="truncate">{r.name}</span>
+                  </div>
+                  {r.isAlly && (
+                    <div className="text-[10px] font-extrabold text-emerald-700 leading-tight">
+                      {t(profile.language, 'alliedTeam')}
+                    </div>
+                  )}
+                </div>
               </div>
             );
           })}

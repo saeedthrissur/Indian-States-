@@ -1,19 +1,22 @@
 import React, { useState } from 'react';
 import {
   Check,
+  Clock,
   Coins,
   Copy,
   MapPin,
+  Play,
   Star,
   Trophy,
   Users,
   X,
 } from 'lucide-react';
-import { t } from '../data/i18n';
+import { localizePlaceLabel, localizeStateName, t } from '../data/i18n';
 import { FESTIVE_EVENT_MAP, PVP_ARENA_MAP } from '../data/indianMaps';
 import { getDistrictSymbolGlyph, getFactionPalettes } from '../data/indianProfiles';
 import {
   FriendRoomState,
+  MatchFormat,
   MatchParticipant,
   PlayerProfile,
 } from '../types/game';
@@ -22,48 +25,130 @@ interface MatchmakingOverlayProps {
   profile: PlayerProfile;
   participants: MatchParticipant[];
   readyToLaunch: boolean;
+  matchFormat: MatchFormat;
+  lobbyElapsedSec: number;
+  allowFormatSwitch?: boolean;
+  targetPlaceLabel?: string;
+  onChangeFormat?: (fmt: MatchFormat) => void;
+  onStartNow: () => void;
   onCancel: () => void;
 }
+
+const FORMAT_SLOTS: Record<MatchFormat, number> = {
+  SOLO: 1,
+  DUEL_1V1: 2,
+  ARENA_4P: 4,
+  TEAM_2V2: 4,
+};
 
 export const RegionalMatchmakingOverlay: React.FC<MatchmakingOverlayProps> = ({
   profile,
   participants,
   readyToLaunch,
+  matchFormat,
+  lobbyElapsedSec,
+  allowFormatSwitch = true,
+  targetPlaceLabel,
+  onChangeFormat,
+  onStartNow,
   onCancel,
 }) => {
   const lang = profile.language;
   const palettes = getFactionPalettes(profile, participants);
+  const slotCount = FORMAT_SLOTS[matchFormat] ?? 4;
+  const slots = Array.from({ length: slotCount }, (_, idx) => idx);
+
+  const formattedClock = `00:${String(Math.min(60, lobbyElapsedSec)).padStart(2, '0')}`;
+  const originLabel =
+    targetPlaceLabel ??
+    localizePlaceLabel(profile.districtName, profile.stateName, lang);
+
+  const statusText = readyToLaunch
+    ? t(lang, 'matchReady')
+    : matchFormat !== 'SOLO' && lobbyElapsedSec < 10
+      ? t(lang, 'lobbyWaitingFirst10')
+      : `${t(lang, 'lobbyJoiningProgress')} (${participants.length}/${slotCount})`;
 
   return (
     <div className="fixed inset-0 z-50 bg-[#EEF1F5] flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-lg p-6 sm:p-8 space-y-6">
-        <div className="text-center space-y-1.5">
-          <h2 className="text-2xl font-extrabold text-slate-900 font-display">
-            {readyToLaunch ? t(lang, 'matchReady') : t(lang, 'findingOpponents')}
-          </h2>
-          <p className="text-sm text-slate-500 flex items-center justify-center gap-1.5">
-            <MapPin className="w-4 h-4 text-orange-500" />
-            <span>
-              {t(lang, 'sameRegionPriority')}{' '}
-              <strong className="text-slate-800">
-                {profile.districtName}, {profile.stateName}
-              </strong>
-            </span>
-          </p>
+      <div className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-lg p-6 sm:p-8 space-y-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="space-y-1">
+            <h2 className="text-2xl font-extrabold text-slate-900 font-display">
+              {t(lang, 'findingOpponents')}
+            </h2>
+            <p className="text-sm text-slate-500 flex items-center gap-1.5">
+              <MapPin className="w-4 h-4 text-orange-500 shrink-0" />
+              <span>
+                {t(lang, 'sameRegionPriority')}{' '}
+                <strong className="text-slate-800">{originLabel}</strong>
+              </span>
+            </p>
+          </div>
+
+          <div className="px-3.5 py-2 rounded-xl bg-slate-100 border border-slate-200 flex items-center gap-2 font-mono font-bold text-slate-800 tabular-nums shrink-0">
+            <Clock className="w-4 h-4 text-blue-600" />
+            <span>{formattedClock}</span>
+          </div>
         </div>
 
-        {/* 4 Regional Player Slots */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-          {[0, 1, 2, 3].map((slotIdx) => {
+        {/* Match Format Selector Strip */}
+        {allowFormatSwitch && onChangeFormat && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {(
+              [
+                { id: 'SOLO' as MatchFormat, key: 'matchModeSolo' },
+                { id: 'DUEL_1V1' as MatchFormat, key: 'matchModeDuel' },
+                { id: 'ARENA_4P' as MatchFormat, key: 'matchMode4P' },
+                { id: 'TEAM_2V2' as MatchFormat, key: 'matchMode2v2' },
+              ]
+            ).map((opt) => {
+              const active = matchFormat === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  disabled={readyToLaunch}
+                  onClick={() => onChangeFormat(opt.id)}
+                  className={`py-2 px-3 rounded-xl text-xs font-bold border transition whitespace-nowrap cursor-pointer ${
+                    active
+                      ? 'bg-slate-900 text-white border-slate-900'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {t(lang, opt.key)}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Lobby Status & Auto-Team Hint */}
+        <div className="p-3 rounded-xl bg-blue-50 border border-blue-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <span className="font-bold text-blue-900">{statusText}</span>
+          <span className="font-semibold text-emerald-700">
+            {t(lang, 'autoTeamRuleHint')}
+          </span>
+        </div>
+
+        {/* Regional Player Slots (1, 2, or 4 depending on mode) */}
+        <div
+          className={`grid gap-3.5 ${
+            slotCount === 1
+              ? 'grid-cols-1 max-w-md mx-auto w-full'
+              : 'grid-cols-1 sm:grid-cols-2'
+          }`}
+        >
+          {slots.map((slotIdx) => {
             const p = participants[slotIdx];
             if (!p) {
               return (
                 <div
                   key={slotIdx}
-                  className="p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 flex items-center gap-3.5 animate-pulse"
+                  className="p-4 rounded-xl border border-dashed border-slate-300 bg-slate-50 flex items-center gap-3.5"
                 >
                   <div className="w-12 h-12 rounded-xl bg-slate-200 shrink-0" />
-                  <div className="space-y-2 flex-1">
+                  <div className="space-y-1.5 flex-1">
                     <div className="h-3.5 w-28 bg-slate-200 rounded" />
                     <div className="h-3 w-20 bg-slate-200 rounded" />
                   </div>
@@ -72,15 +157,26 @@ export const RegionalMatchmakingOverlay: React.FC<MatchmakingOverlayProps> = ({
             }
 
             const fColor = palettes[p.factionId]?.baseHex ?? '#3B82F6';
-            const symGlyph = getDistrictSymbolGlyph(p.districtSymbol);
-            const locationLabel = p.districtName
-              ? `${p.districtName}, ${p.stateName}`
-              : p.stateName;
+            const symGlyph = getDistrictSymbolGlyph(
+              p.districtSymbol,
+              p.customDistrictEmoji
+            );
+            const locationLabel = localizePlaceLabel(
+              p.districtName,
+              p.stateName,
+              lang
+            );
+            const isAlliedTeammate =
+              p.factionId !== 'player' && p.teamId === 'team_player';
 
             return (
               <div
                 key={p.id}
-                className="p-4 rounded-xl border border-slate-200 bg-white flex items-center gap-3.5 shadow-2xs"
+                className={`p-4 rounded-xl border flex items-center gap-3.5 shadow-2xs ${
+                  isAlliedTeammate
+                    ? 'border-emerald-300 bg-emerald-50/40'
+                    : 'border-slate-200 bg-white'
+                }`}
               >
                 <div
                   className="relative w-12 h-12 rounded-xl flex items-center justify-center text-white font-extrabold text-base shrink-0 border-2 border-white shadow-xs"
@@ -88,16 +184,25 @@ export const RegionalMatchmakingOverlay: React.FC<MatchmakingOverlayProps> = ({
                 >
                   <span>{p.avatarInitials}</span>
                   <span
-                    className="absolute -bottom-1.5 -right-1.5 w-5 h-5 rounded-full bg-white text-slate-900 border border-slate-200 flex items-center justify-center text-[11px] shadow-2xs"
+                    className="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-white text-slate-900 border border-slate-200 flex items-center justify-center text-xs shadow-2xs"
                     aria-hidden="true"
                   >
                     {symGlyph}
                   </span>
                 </div>
                 <div className="min-w-0 flex-1">
-                  <div className="font-bold text-slate-900 truncate">{p.displayName}</div>
-                  <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5 truncate">
-                    <span className="truncate">{locationLabel}</span>
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-bold text-slate-900 truncate">
+                      {p.displayName}
+                    </span>
+                    {isAlliedTeammate && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-extrabold shrink-0">
+                        {t(lang, 'alliedTeam')}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-xs text-slate-600 flex items-center gap-1.5 mt-0.5 truncate">
+                    <span className="truncate font-medium">{locationLabel}</span>
                     <span aria-hidden="true">·</span>
                     <span className="tabular-nums font-semibold text-slate-700 shrink-0">
                       {p.mmr} MMR
@@ -113,13 +218,21 @@ export const RegionalMatchmakingOverlay: React.FC<MatchmakingOverlayProps> = ({
           })}
         </div>
 
-        <div className="flex justify-center">
+        <div className="flex items-center justify-center gap-3 pt-1">
           <button
             onClick={onCancel}
             disabled={readyToLaunch}
             className="px-5 py-2.5 rounded-xl border border-slate-300 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40 transition cursor-pointer"
           >
             {t(lang, 'cancel')}
+          </button>
+          <button
+            onClick={onStartNow}
+            disabled={readyToLaunch}
+            className="px-6 py-2.5 rounded-xl btn-tactile-green text-white text-sm font-bold flex items-center gap-2 disabled:opacity-50 cursor-pointer"
+          >
+            <Play className="w-4 h-4 fill-white" />
+            <span>{t(lang, 'lobbyStartNow')}</span>
           </button>
         </div>
       </div>
@@ -303,7 +416,9 @@ export const FriendLobbyOverlay: React.FC<FriendLobbyModalProps> = ({
                         <div className="text-sm font-bold text-slate-900">
                           {pl.displayName} {pl.isHost ? '(Host)' : ''}
                         </div>
-                        <div className="text-xs text-slate-500">{pl.stateName}</div>
+                        <div className="text-xs text-slate-500">
+                          {localizeStateName(pl.stateName, lang)}
+                        </div>
                       </div>
                     </div>
                     <span className="text-xs font-bold text-emerald-700">{t(lang, 'ready')}</span>
@@ -341,6 +456,8 @@ interface BattleResultModalProps {
     coinsEarned: number;
     starsEarned: number;
     hasNextLevel: boolean;
+    subtitle?: string;
+    nextButtonLabel?: string;
   };
   bonusClaimed: boolean;
   onClaimBonus: () => void;
@@ -373,6 +490,9 @@ export const BattleResultModal: React.FC<BattleResultModalProps> = ({
           <h2 className="text-3xl font-extrabold font-display text-slate-900">
             {result.won ? t(lang, 'victory') : t(lang, 'defeat')}
           </h2>
+          {result.subtitle && (
+            <p className="text-sm font-bold text-emerald-700 mt-1">{result.subtitle}</p>
+          )}
           <p className="text-sm text-slate-500 mt-1 tabular-nums">
             {result.captured} districts captured · {result.eliminated} forces defeated ·{' '}
             {result.durationSec}s
@@ -411,7 +531,8 @@ export const BattleResultModal: React.FC<BattleResultModalProps> = ({
             onClick={onNextOrReplay}
             className="w-full py-3.5 rounded-xl btn-tactile-green text-white font-bold text-base cursor-pointer"
           >
-            {result.won && result.hasNextLevel ? t(lang, 'nextLevel') : t(lang, 'playAgain')}
+            {result.nextButtonLabel ??
+              (result.won && result.hasNextLevel ? t(lang, 'nextLevel') : t(lang, 'playAgain'))}
           </button>
 
           <button

@@ -1,6 +1,6 @@
-import React from 'react';
-import { Dices, MapPin, Shield, Sparkles } from 'lucide-react';
-import { t } from '../data/i18n';
+import React, { useState } from 'react';
+import { Dices, MapPin, Shield, Sparkles, Users } from 'lucide-react';
+import { localizeStateName, t } from '../data/i18n';
 import {
   ALL_INDIAN_STATES_AND_UTS,
   getDistrictsForState,
@@ -13,9 +13,15 @@ import {
   BULLET_COLOR_OPTIONS,
   BULLET_SYMBOLS,
   DISTRICT_SYMBOLS,
+  getBulletSymbolGlyph,
+  getDistrictSymbolGlyph,
   PLAYER_COLOR_PALETTES,
 } from '../data/indianProfiles';
-import { PlayerColorKey, PlayerProfile } from '../types/game';
+import {
+  DistrictSymbolCategory,
+  PlayerColorKey,
+  PlayerProfile,
+} from '../types/game';
 
 interface CustomizationStudioProps {
   profile: PlayerProfile;
@@ -23,16 +29,40 @@ interface CustomizationStudioProps {
   compact?: boolean;
 }
 
+const SYMBOL_CATEGORY_TABS: Array<{ id: DistrictSymbolCategory; labelKey: string }> = [
+  { id: 'ALL', labelKey: 'symCatAll' },
+  { id: 'FAITH', labelKey: 'symCatFaith' },
+  { id: 'POLITICAL', labelKey: 'symCatPolitical' },
+  { id: 'HOUSES', labelKey: 'symCatHouses' },
+  { id: 'FLOWERS', labelKey: 'symCatFlowers' },
+  { id: 'FUN', labelKey: 'symCatFun' },
+];
+
 export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
   profile,
   onUpdateProfile,
   compact = false,
 }) => {
+  const [symbolCat, setSymbolCat] = useState<DistrictSymbolCategory>('ALL');
   const lang = profile.language;
   const districts = getDistrictsForState(profile.stateName);
   const currentDistrict = districts.includes(profile.districtName)
     ? profile.districtName
     : districts[0];
+
+  const visibleSymbols =
+    symbolCat === 'ALL'
+      ? DISTRICT_SYMBOLS
+      : DISTRICT_SYMBOLS.filter((s) => s.category === symbolCat);
+
+  const activeDistrictGlyph = getDistrictSymbolGlyph(
+    profile.districtSymbol,
+    profile.customDistrictEmoji
+  );
+  const activeBulletGlyph = getBulletSymbolGlyph(
+    profile.bulletSymbol,
+    profile.customBulletEmoji
+  );
 
   const handleStateChange = (stateName: string) => {
     const rec = getStateRecord(stateName);
@@ -87,11 +117,18 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
               onChange={(e) => handleStateChange(e.target.value)}
               className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold text-slate-900 bg-white focus:outline-none focus:border-blue-500"
             >
-              {ALL_INDIAN_STATES_AND_UTS.map((st) => (
-                <option key={st.stateName} value={st.stateName}>
-                  {st.stateName} ({st.districts.length})
-                </option>
-              ))}
+              {ALL_INDIAN_STATES_AND_UTS.map((st) => {
+                const loc = localizeStateName(st.stateName, lang);
+                const label =
+                  lang !== 'en' && loc !== st.stateName
+                    ? `${loc} (${st.stateName})`
+                    : st.stateName;
+                return (
+                  <option key={st.stateName} value={st.stateName}>
+                    {label} ({st.districts.length})
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -119,21 +156,70 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
         </div>
       </div>
 
-      {/* District Symbol */}
-      <div>
-        <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mb-2">
-          <Shield className="w-3.5 h-3.5 text-blue-600" />
-          <span>{t(lang, 'districtSymbol')}</span>
-        </label>
-        <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
-          {DISTRICT_SYMBOLS.map((sym) => {
-            const active = profile.districtSymbol === sym.id;
+      {/* District Symbol with Categories + Custom Emoji */}
+      <div className="space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+            <Shield className="w-3.5 h-3.5 text-blue-600" />
+            <span>
+              {t(lang, 'districtSymbol')} · <strong className="text-base">{activeDistrictGlyph}</strong>
+            </span>
+          </label>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-500">
+              {t(lang, 'customEmojiHint')}:
+            </span>
+            <input
+              type="text"
+              maxLength={4}
+              placeholder="🏠"
+              value={profile.customDistrictEmoji ?? ''}
+              onChange={(e) =>
+                onUpdateProfile((prev) => ({
+                  ...prev,
+                  customDistrictEmoji: e.target.value,
+                }))
+              }
+              className="w-12 h-8 text-center rounded-lg border border-slate-300 bg-white text-base focus:outline-none focus:border-blue-500"
+            />
+          </div>
+        </div>
+
+        {/* Category Filter Tabs */}
+        <div className="flex flex-wrap gap-1.5">
+          {SYMBOL_CATEGORY_TABS.map((tab) => {
+            const active = symbolCat === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setSymbolCat(tab.id)}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition whitespace-nowrap cursor-pointer ${
+                  active
+                    ? 'bg-slate-900 text-white border-slate-900'
+                    : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-100'
+                }`}
+              >
+                {t(lang, tab.labelKey)}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5 max-h-48 overflow-y-auto pr-0.5">
+          {visibleSymbols.map((sym) => {
+            const active =
+              !profile.customDistrictEmoji && profile.districtSymbol === sym.id;
             return (
               <button
                 key={sym.id}
                 type="button"
                 onClick={() =>
-                  onUpdateProfile((prev) => ({ ...prev, districtSymbol: sym.id }))
+                  onUpdateProfile((prev) => ({
+                    ...prev,
+                    districtSymbol: sym.id,
+                    customDistrictEmoji: '',
+                  }))
                 }
                 title={sym.label}
                 className={`px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${
@@ -156,11 +242,17 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
         </div>
       </div>
 
-      {/* District Color */}
-      <div>
-        <label className="block text-xs font-bold text-slate-700 mb-2">
-          {t(lang, 'chooseColor')}
-        </label>
+      {/* District Color + Auto Team Tip */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label className="block text-xs font-bold text-slate-700">
+            {t(lang, 'chooseColor')}
+          </label>
+          <span className="text-[11px] font-semibold text-emerald-700 flex items-center gap-1">
+            <Users className="w-3.5 h-3.5 shrink-0" />
+            <span>{t(lang, 'autoTeamRuleHint')}</span>
+          </span>
+        </div>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
           {(Object.keys(PLAYER_COLOR_PALETTES) as PlayerColorKey[]).map((key) => {
             const pal = PLAYER_COLOR_PALETTES[key];
@@ -191,11 +283,32 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
 
       {/* Unit / Bullet Type, Symbol & Color */}
       <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
-        <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
-          <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-          <span>
-            {t(lang, 'bulletType')} & {t(lang, 'bulletSymbol')}
-          </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700">
+            <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+            <span>
+              {t(lang, 'bulletType')} & {t(lang, 'bulletSymbol')} ·{' '}
+              <strong className="text-base">{activeBulletGlyph}</strong>
+            </span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-slate-500">
+              {t(lang, 'customEmojiHint')}:
+            </span>
+            <input
+              type="text"
+              maxLength={4}
+              placeholder="🚀"
+              value={profile.customBulletEmoji ?? ''}
+              onChange={(e) =>
+                onUpdateProfile((prev) => ({
+                  ...prev,
+                  customBulletEmoji: e.target.value,
+                }))
+              }
+              className="w-12 h-8 text-center rounded-lg border border-slate-300 bg-white text-base focus:outline-none focus:border-blue-500"
+            />
+          </div>
         </div>
 
         {/* Unit Category */}
@@ -211,6 +324,7 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
                     ...prev,
                     bulletCategory: cat.id,
                     bulletSymbol: cat.defaultSymbol,
+                    customBulletEmoji: '',
                   }))
                 }
                 className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition whitespace-nowrap cursor-pointer ${
@@ -230,15 +344,20 @@ export const CustomizationStudio: React.FC<CustomizationStudioProps> = ({
           <div className="text-[11px] font-bold text-slate-600 mb-1.5">
             {t(lang, 'bulletSymbol')}
           </div>
-          <div className="grid grid-cols-4 sm:grid-cols-6 gap-1.5">
+          <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
             {BULLET_SYMBOLS.map((bs) => {
-              const active = profile.bulletSymbol === bs.id;
+              const active =
+                !profile.customBulletEmoji && profile.bulletSymbol === bs.id;
               return (
                 <button
                   key={bs.id}
                   type="button"
                   onClick={() =>
-                    onUpdateProfile((prev) => ({ ...prev, bulletSymbol: bs.id }))
+                    onUpdateProfile((prev) => ({
+                      ...prev,
+                      bulletSymbol: bs.id,
+                      customBulletEmoji: '',
+                    }))
                   }
                   className={`py-1.5 px-1.5 rounded-lg border flex flex-col items-center justify-center gap-0.5 transition cursor-pointer ${
                     active

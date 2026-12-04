@@ -4,6 +4,7 @@ import {
   LanguageCode,
   MapDefinition,
   MapNodeTemplate,
+  MatchFormat,
   Point,
 } from '../types/game';
 
@@ -572,32 +573,102 @@ export const TOTAL_DISTRICTS_COUNT = ALL_INDIAN_STATES_AND_UTS.reduce(
 );
 
 /**
+ * Geographic adjacency map across all 36 Indian States & Union Territories
+ * so players can conquer from any home district -> full state -> neighboring states -> all of India.
+ */
+export const NEIGHBORING_STATES: Record<string, string[]> = {
+  'Kerala': ['Tamil Nadu', 'Karnataka', 'Lakshadweep', 'Puducherry'],
+  'Tamil Nadu': ['Kerala', 'Karnataka', 'Andhra Pradesh', 'Puducherry', 'Andaman and Nicobar Islands'],
+  'Karnataka': ['Kerala', 'Tamil Nadu', 'Andhra Pradesh', 'Telangana', 'Maharashtra', 'Goa'],
+  'Goa': ['Karnataka', 'Maharashtra'],
+  'Andhra Pradesh': ['Tamil Nadu', 'Karnataka', 'Telangana', 'Chhattisgarh', 'Odisha', 'Puducherry'],
+  'Telangana': ['Karnataka', 'Andhra Pradesh', 'Maharashtra', 'Chhattisgarh'],
+  'Maharashtra': ['Goa', 'Karnataka', 'Telangana', 'Chhattisgarh', 'Madhya Pradesh', 'Gujarat', 'Dadra and Nagar Haveli and Daman and Diu'],
+  'Gujarat': ['Maharashtra', 'Madhya Pradesh', 'Rajasthan', 'Dadra and Nagar Haveli and Daman and Diu'],
+  'Dadra and Nagar Haveli and Daman and Diu': ['Gujarat', 'Maharashtra'],
+  'Rajasthan': ['Gujarat', 'Madhya Pradesh', 'Uttar Pradesh', 'Haryana', 'Punjab'],
+  'Madhya Pradesh': ['Maharashtra', 'Gujarat', 'Rajasthan', 'Uttar Pradesh', 'Chhattisgarh'],
+  'Chhattisgarh': ['Madhya Pradesh', 'Maharashtra', 'Telangana', 'Andhra Pradesh', 'Odisha', 'Jharkhand', 'Uttar Pradesh'],
+  'Odisha': ['Andhra Pradesh', 'Chhattisgarh', 'Jharkhand', 'West Bengal'],
+  'Jharkhand': ['Odisha', 'Chhattisgarh', 'Uttar Pradesh', 'Bihar', 'West Bengal'],
+  'Bihar': ['Jharkhand', 'Uttar Pradesh', 'West Bengal'],
+  'West Bengal': ['Odisha', 'Jharkhand', 'Bihar', 'Sikkim', 'Assam', 'Andaman and Nicobar Islands'],
+  'Sikkim': ['West Bengal', 'Assam'],
+  'Uttar Pradesh': ['Madhya Pradesh', 'Rajasthan', 'Haryana', 'Delhi', 'Uttarakhand', 'Bihar', 'Jharkhand', 'Chhattisgarh'],
+  'Delhi': ['Uttar Pradesh', 'Haryana'],
+  'Haryana': ['Delhi', 'Uttar Pradesh', 'Rajasthan', 'Punjab', 'Chandigarh', 'Himachal Pradesh', 'Uttarakhand'],
+  'Chandigarh': ['Punjab', 'Haryana'],
+  'Punjab': ['Rajasthan', 'Haryana', 'Chandigarh', 'Himachal Pradesh', 'Jammu and Kashmir'],
+  'Uttarakhand': ['Uttar Pradesh', 'Haryana', 'Himachal Pradesh'],
+  'Himachal Pradesh': ['Uttarakhand', 'Haryana', 'Punjab', 'Jammu and Kashmir', 'Ladakh'],
+  'Jammu and Kashmir': ['Punjab', 'Himachal Pradesh', 'Ladakh'],
+  'Ladakh': ['Jammu and Kashmir', 'Himachal Pradesh'],
+  'Assam': ['West Bengal', 'Sikkim', 'Arunachal Pradesh', 'Nagaland', 'Manipur', 'Mizoram', 'Tripura', 'Meghalaya'],
+  'Meghalaya': ['Assam'],
+  'Arunachal Pradesh': ['Assam', 'Nagaland'],
+  'Nagaland': ['Arunachal Pradesh', 'Assam', 'Manipur'],
+  'Manipur': ['Nagaland', 'Assam', 'Mizoram'],
+  'Mizoram': ['Manipur', 'Assam', 'Tripura'],
+  'Tripura': ['Mizoram', 'Assam'],
+  'Lakshadweep': ['Kerala'],
+  'Puducherry': ['Tamil Nadu', 'Kerala', 'Andhra Pradesh'],
+  'Andaman and Nicobar Islands': ['Tamil Nadu', 'West Bengal'],
+};
+
+/**
+ * Picks the next logical neighboring Indian State/UT to conquer (or a contested state to reclaim).
+ */
+export function getNextNeighborState(
+  currentState: string,
+  conqueredStates: string[],
+  contestedStates: string[] = []
+): string {
+  if (contestedStates.length > 0) {
+    return contestedStates[0];
+  }
+  const conqueredSet = new Set(conqueredStates);
+  const directNeighbors = NEIGHBORING_STATES[currentState] ?? [];
+  const nextDirect = directNeighbors.find((n) => !conqueredSet.has(n));
+  if (nextDirect) return nextDirect;
+
+  // Breadth-first search outward from already conquered states
+  for (const cState of conqueredStates) {
+    const nbrs = NEIGHBORING_STATES[cState] ?? [];
+    const found = nbrs.find((n) => !conqueredSet.has(n));
+    if (found) return found;
+  }
+
+  // Fallback to any remaining unconquered state in India
+  const remaining = ALL_INDIAN_STATES_AND_UTS.find(
+    (s) => !conqueredSet.has(s.stateName)
+  );
+  return remaining?.stateName ?? currentState;
+}
+
+/**
  * Generates a clean, crisp, contiguous polygon district battle map (800 x 960)
  * for ANY chosen Indian State / UT, placing the player's chosen starting district
- * at their home stronghold and populating neighboring districts with balanced rivals & neutrals.
+ * at their home stronghold and including strategic Slow Areas & Radar Turrets.
  */
 export function generateStateDistrictBattleMap(
   stateName: string,
-  startDistrictName: string
+  startDistrictName: string,
+  matchFormat: MatchFormat = 'ARENA_4P'
 ): MapDefinition {
   const st = getStateRecord(stateName);
   const allDistricts = [...st.districts];
 
-  // Ensure startDistrict is valid for this state (or fallback to first/random)
   const resolvedStart =
     allDistricts.find((d) => d.toLowerCase() === startDistrictName.toLowerCase()) ??
     allDistricts[0];
 
-  // Pick up to 12 districts so the map is crisp, readable, and fits 800x960 cleanly
   const others = allDistricts.filter((d) => d !== resolvedStart);
-  // Deterministic-ish selection rotated by start district so nearby districts appear
   const startIdx = Math.max(0, allDistricts.indexOf(resolvedStart));
   const rotatedOthers = [
     ...others.slice(startIdx % Math.max(1, others.length)),
     ...others.slice(0, startIdx % Math.max(1, others.length)),
   ];
 
-  // If state has very few districts (e.g. Goa = 2, Chandigarh = 1), supplement with sub-zones/towns so battle has 6-9 nodes
   const fillerZones = [
     `${st.capital} North`,
     `${st.capital} South`,
@@ -615,7 +686,6 @@ export function generateStateDistrictBattleMap(
     if (!chosenNames.includes(fName)) chosenNames.push(fName);
   }
 
-  // Create a clean perturbed grid mosaic inside a 640x760 bounding frame centered at (400, 480)
   const count = chosenNames.length;
   const cols = count <= 6 ? 2 : 3;
   const rows = Math.ceil(count / cols);
@@ -627,7 +697,6 @@ export function generateStateDistrictBattleMap(
   const cellW = (right - left) / cols;
   const cellH = (bottom - top) / rows;
 
-  // Build shared interior grid vertices with mild organic jitter so adjacent borders match seamlessly!
   const seedBase = st.stateName.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
   const pseudoRand = (r: number, c: number, axis: number) => {
     const v = Math.sin(seedBase * 13.7 + r * 37.3 + c * 91.1 + axis * 53.9) * 10000;
@@ -650,10 +719,8 @@ export function generateStateDistrictBattleMap(
     gridPts.push(rowPts);
   }
 
-  // Place player at bottom-left or bottom-center cell, rivals at opposite corners
   const playerCellIdx = count - cols >= 0 ? count - cols : 0;
   const orderedNames = [...chosenNames];
-  // Move resolvedStart to playerCellIdx
   const startPos = orderedNames.indexOf(resolvedStart);
   if (startPos !== -1 && startPos !== playerCellIdx) {
     [orderedNames[startPos], orderedNames[playerCellIdx]] = [
@@ -679,7 +746,6 @@ export function generateStateDistrictBattleMap(
     const br = gridPts[r + 1][c + 1];
     const bl = gridPts[r + 1][c];
 
-    // Add slight mid-edge organic vertices for a natural map look while sharing edges cleanly
     const poly: Point[] = [tl, tr, br, bl];
     const center: Point = {
       x: Math.round((tl.x + tr.x + br.x + bl.x) / 4),
@@ -687,31 +753,39 @@ export function generateStateDistrictBattleMap(
     };
 
     let ownerId: FactionId = 'neutral';
-    let initialTroops = 14 + ((idx * 3) % 8);
+    let initialTroops = 13 + ((idx * 3) % 8);
     let structureType: MapNodeTemplate['structureType'] = 'standard_base';
 
     if (idx === playerCellIdx) {
       ownerId = 'player';
       initialTroops = 30;
-    } else if (idx === rivalTopRightIdx) {
+    } else if (matchFormat !== 'SOLO' && idx === rivalTopRightIdx) {
       ownerId = 'rival_1';
       initialTroops = 26;
-    } else if (idx === rivalTopLeftIdx && count >= 6) {
+    } else if (
+      (matchFormat === 'ARENA_4P' || matchFormat === 'TEAM_2V2') &&
+      idx === rivalTopLeftIdx &&
+      count >= 6
+    ) {
       ownerId = 'rival_2';
       initialTroops = 25;
-    } else if (idx === rivalBottomRightIdx && count >= 9) {
+    } else if (
+      (matchFormat === 'ARENA_4P' || matchFormat === 'TEAM_2V2') &&
+      idx === rivalBottomRightIdx &&
+      count >= 7
+    ) {
       ownerId = 'rival_3';
       initialTroops = 24;
     } else if (idx === centerIdx && count >= 6) {
       structureType = 'turret_base';
-      initialTroops = 20;
+      initialTroops = 18;
       hazards.push({
         id: `turret_${idx}`,
         type: 'RADAR_TURRET',
         associatedNodeId: `dist_${idx}`,
         center,
-        radius: 155,
-        fireRate: 3.6,
+        radius: 145,
+        fireRate: 3.4,
       });
     }
 
@@ -726,17 +800,48 @@ export function generateStateDistrictBattleMap(
     });
   }
 
+  // Always place strategic Slow Areas (Slow Zones) on the map so crossing corridors requires tactics!
+  const slowAnchorA = nodes[Math.min(count - 1, Math.max(0, centerIdx - 1))];
+  if (slowAnchorA) {
+    hazards.push({
+      id: `slow_zone_${st.stateName}_1`,
+      type: 'SLOW_FIELD',
+      center: {
+        x: Math.round((slowAnchorA.center.x + 400) / 2),
+        y: Math.round((slowAnchorA.center.y + 420) / 2),
+      },
+      radius: 92,
+      speedMultiplier: 0.42,
+    });
+  }
+  if (count >= 9) {
+    const slowAnchorB = nodes[Math.min(count - 1, centerIdx + 1)];
+    if (slowAnchorB) {
+      hazards.push({
+        id: `slow_zone_${st.stateName}_2`,
+        type: 'SLOW_FIELD',
+        center: {
+          x: Math.round((slowAnchorB.center.x + 440) / 2),
+          y: Math.round((slowAnchorB.center.y + 560) / 2),
+        },
+        radius: 82,
+        speedMultiplier: 0.45,
+      });
+    }
+  }
+
   return {
     id: `state_${st.stateName.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
     levelNumber: 0,
     nameKey: 'stateBattle',
     fallbackName: `${st.stateName} Districts`,
     regionLabel: `${resolvedStart} · ${st.regionLabel}`,
+    stateName: st.stateName,
     difficulty: 'MEDIUM',
     mode: 'STATE_BATTLE',
     viewBox: { width: 800, height: 960 },
     neutralGrowthRate: 0.12,
-    rewardCoins: 260,
+    rewardCoins: matchFormat === 'SOLO' ? 190 : 280,
     nodes,
     hazards,
   };

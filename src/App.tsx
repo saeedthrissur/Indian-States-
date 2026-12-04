@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpCircle,
   ClipboardList,
   Coins,
@@ -11,6 +12,7 @@ import {
   Sparkles,
   Star,
   Swords,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
@@ -26,10 +28,17 @@ import {
   FriendLobbyOverlay,
   RegionalMatchmakingOverlay,
 } from './components/MultiplayerOverlays';
-import { SUPPORTED_LANGUAGES, t } from './data/i18n';
 import {
+  localizePlaceLabel,
+  localizeStateName,
+  SUPPORTED_LANGUAGES,
+  t,
+} from './data/i18n';
+import {
+  ALL_INDIAN_STATES_AND_UTS,
   generateStateDistrictBattleMap,
   getDistrictsForState,
+  getNextNeighborState,
   getStateRecord,
 } from './data/indianDistricts';
 import {
@@ -40,6 +49,7 @@ import {
 } from './data/indianMaps';
 import {
   BULLET_CATEGORIES,
+  computeSymbolColorSignature,
   createInitialProfile,
   FESTIVE_EVENTS_META,
   generateRegionalOpponents,
@@ -56,6 +66,7 @@ import {
   FactionId,
   FriendRoomState,
   MapDefinition,
+  MatchFormat,
   MatchParticipant,
   PlayerColorKey,
   PlayerProfile,
@@ -82,6 +93,16 @@ function loadSavedProfile(): { profile: PlayerProfile; isFirstTime: boolean } {
         ...base,
         ...parsed,
         playerColorKey: normalizeColorKey(parsed.playerColorKey),
+        conqueredStates: Array.isArray(parsed.conqueredStates)
+          ? parsed.conqueredStates
+          : [],
+        contestedStates: Array.isArray(parsed.contestedStates)
+          ? parsed.contestedStates
+          : [],
+        totalIndiaWins:
+          typeof parsed.totalIndiaWins === 'number' ? parsed.totalIndiaWins : 0,
+        customDistrictEmoji: parsed.customDistrictEmoji ?? '',
+        customBulletEmoji: parsed.customBulletEmoji ?? '',
       };
       const st = getStateRecord(merged.stateName);
       const validDistricts = getDistrictsForState(st.stateName);
@@ -101,12 +122,15 @@ function loadSavedProfile(): { profile: PlayerProfile; isFirstTime: boolean } {
 function computeInitials(name: string): string {
   const parts = name.replace(/\./g, ' ').trim().split(/\s+/);
   if (parts.length >= 2) {
-    return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+    return (Array.from(parts[0])[0] + Array.from(parts[parts.length - 1])[0]).toUpperCase();
   }
-  return name.slice(0, 2).toUpperCase() || 'IN';
+  return Array.from(name).slice(0, 2).join('').toUpperCase() || 'IN';
 }
 
-function buildSelfParticipant(profile: PlayerProfile, factionId: FactionId = 'player'): MatchParticipant {
+function buildSelfParticipant(
+  profile: PlayerProfile,
+  factionId: FactionId = 'player'
+): MatchParticipant {
   const baseHex = PLAYER_COLOR_PALETTES[profile.playerColorKey].baseHex;
   const bulletColorHex =
     profile.bulletColorHex === 'MATCH_DISTRICT'
@@ -116,20 +140,30 @@ function buildSelfParticipant(profile: PlayerProfile, factionId: FactionId = 'pl
   return {
     id: 'local_self',
     factionId,
+    teamId: 'team_player',
     displayName: profile.displayName || 'Player',
     stateName: profile.stateName,
     districtName: profile.districtName,
     regionId: profile.regionId,
     avatarInitials: computeInitials(profile.displayName || 'IN'),
     avatarBg: baseHex,
+    colorKey: profile.playerColorKey,
     districtSymbol: profile.districtSymbol,
+    customDistrictEmoji: profile.customDistrictEmoji,
     bulletSymbol: profile.bulletSymbol,
+    customBulletEmoji: profile.customBulletEmoji,
     bulletColorHex,
     mmr: profile.mmr,
     stars: profile.stars,
     equippedAbility: profile.equippedAbility,
     _isAutonomous: false,
   };
+}
+
+function getFactionsForFormat(fmt: MatchFormat): FactionId[] {
+  if (fmt === 'SOLO') return [];
+  if (fmt === 'DUEL_1V1') return ['rival_1'];
+  return ['rival_1', 'rival_2', 'rival_3'];
 }
 
 export default function App() {
@@ -141,6 +175,16 @@ export default function App() {
   const [selectedLevel, setSelectedLevel] = useState<number>(
     Math.min(CAMPAIGN_MAPS.length, initialData.current.profile.levelUnlocked)
   );
+  const [matchFormat, setMatchFormat] = useState<MatchFormat>('ARENA_4P');
+  const [targetBattleState, setTargetBattleState] = useState<string>(() => {
+    const p = initialData.current.profile;
+    if (p.contestedStates.length > 0) return p.contestedStates[0];
+    if (p.conqueredStates.includes(p.stateName)) {
+      return getNextNeighborState(p.stateName, p.conqueredStates, p.contestedStates);
+    }
+    return p.stateName;
+  });
+  const [counterAttackBanner, setCounterAttackBanner] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<MetaModalTab>(null);
   const [friendLobbyOpen, setFriendLobbyOpen] = useState(false);
 
@@ -163,17 +207,33 @@ export default function App() {
     coinsEarned: number;
     starsEarned: number;
     hasNextLevel: boolean;
+    subtitle?: string;
+    nextButtonLabel?: string;
+    nextTargetState?: string;
   } | null>(null);
   const [bonusClaimed, setBonusClaimed] = useState(false);
 
   // Matchmaking & Friend Room state
   const [matchingParticipants, setMatchingParticipants] = useState<MatchParticipant[]>([]);
   const [matchReady, setMatchReady] = useState(false);
+  const [lobbyElapsedSec, setLobbyElapsedSec] = useState(0);
+  const [lobbyPlaceLabel, setLobbyPlaceLabel] = useState<string | undefined>(undefined);
   const [friendRoom, setFriendRoom] = useState<FriendRoomState | null>(null);
   const [roomError, setRoomError] = useState<string | null>(null);
   const [wsConnected, setWsConnected] = useState(false);
 
   const matchmakingTimersRef = useRef<number[]>([]);
+  const lobbyIntervalRef = useRef<number | null>(null);
+  const lobbyConfigRef = useRef<{
+    mode: 'STATE_BATTLE' | 'MAP';
+    stateName: string;
+    districtName: string;
+    baseMap: MapDefinition;
+  } | null>(null);
+  const pendingLobbyLaunchRef = useRef<{
+    map: MapDefinition;
+    participants: MatchParticipant[];
+  } | null>(null);
 
   // Persist profile offline in localStorage
   useEffect(() => {
@@ -189,10 +249,31 @@ export default function App() {
     indianAudio.configure(profile.musicEnabled, profile.sfxEnabled, profile.musicTheme);
   }, [profile.musicEnabled, profile.sfxEnabled, profile.musicTheme]);
 
+  // Sync targetBattleState when user switches their origin state in Settings/Studio
+  useEffect(() => {
+    setTargetBattleState((prev) => {
+      if (profile.contestedStates.length > 0 && profile.contestedStates.includes(prev)) {
+        return prev;
+      }
+      if (!profile.conqueredStates.includes(profile.stateName)) {
+        return profile.stateName;
+      }
+      return prev;
+    });
+  }, [profile.stateName, profile.conqueredStates, profile.contestedStates]);
+
   const clearMatchmakingTimers = useCallback(() => {
     for (const id of matchmakingTimersRef.current) clearTimeout(id);
     matchmakingTimersRef.current = [];
+    if (lobbyIntervalRef.current !== null) {
+      clearInterval(lobbyIntervalRef.current);
+      lobbyIntervalRef.current = null;
+    }
   }, []);
+
+  useEffect(() => {
+    return () => clearMatchmakingTimers();
+  }, [clearMatchmakingTimers]);
 
   const launchBattleWithMap = useCallback(
     (
@@ -247,17 +328,23 @@ export default function App() {
         if (h.clientId === myId) {
           return buildSelfParticipant(profile, h.factionId);
         }
+        const sig = computeSymbolColorSignature({
+          districtSymbol: 'STAR',
+          colorKey: 'CRIMSON_RED',
+        });
         return {
           id: h.clientId,
           factionId: h.factionId,
+          teamId: `team_${sig}_${h.factionId}`,
           displayName: h.displayName,
           stateName: h.stateName,
           regionId: h.regionId,
           avatarInitials: computeInitials(h.displayName),
-          avatarBg: '#2563EB',
+          avatarBg: '#DC2626',
+          colorKey: 'CRIMSON_RED',
           districtSymbol: 'STAR',
           bulletSymbol: 'DART',
-          bulletColorHex: '#1D4ED8',
+          bulletColorHex: '#B91C1C',
           mmr: h.mmr,
           stars: h.stars,
           equippedAbility: h.equippedAbility,
@@ -273,7 +360,9 @@ export default function App() {
         profile.regionId,
         profile.mmr,
         openSlots,
-        humanParticipants.map((h) => h.displayName)
+        humanParticipants.map((h) => h.displayName),
+        profile,
+        'ARENA_4P'
       );
 
       const allParticipants = [...humanParticipants, ...backfill];
@@ -303,9 +392,19 @@ export default function App() {
     multiplayerClient.connect(profile);
   }, [handleServerMatchStarted, profile]);
 
-  // Launch Selected State > District Battle (100% offline-instant)
-  const handlePlayStateBattle = () => {
-    const map = generateStateDistrictBattleMap(profile.stateName, profile.districtName);
+  // Launch Selected / Target State District Battle (100% offline-instant, respects chosen MatchFormat)
+  const handlePlayStateBattle = (
+    overrideStateName?: string,
+    overrideFormat: MatchFormat = matchFormat
+  ) => {
+    const stName = overrideStateName ?? targetBattleState ?? profile.stateName;
+    const stRec = getStateRecord(stName);
+    const startDist =
+      stRec.stateName === profile.stateName
+        ? profile.districtName
+        : stRec.capital ?? stRec.districts[0];
+
+    const map = generateStateDistrictBattleMap(stRec.stateName, startDist, overrideFormat);
     const rivalFactions = Array.from(
       new Set(
         map.nodes
@@ -314,10 +413,12 @@ export default function App() {
       )
     );
     const rivals = generateRegionalOpponents(
-      profile.regionId,
+      stRec.regionId,
       profile.mmr,
       rivalFactions,
-      [profile.displayName]
+      [profile.displayName],
+      profile,
+      overrideFormat
     );
     const selfParticipant = buildSelfParticipant(profile, 'player');
     launchBattleWithMap(map, [selfParticipant, ...rivals], 'player', false);
@@ -337,78 +438,156 @@ export default function App() {
       profile.regionId,
       profile.mmr,
       rivalFactions,
-      [profile.displayName]
+      [profile.displayName],
+      profile,
+      'ARENA_4P'
     );
     const selfParticipant = buildSelfParticipant(profile, 'player');
     launchBattleWithMap(map, [selfParticipant, ...rivals], 'player', false);
   };
 
-  // Start Regional 4-Player PvP Arena (Works 100% offline or online)
+  /**
+   * Free Fire-style Staggered Match Lobby (10s initial wait -> 10s-60s one-by-one joins,
+   * with immediate "Start Immediately" button & Solo / 1v1 / 4P / 2v2 format switcher)
+   */
+  const startStaggeredLobby = useCallback(
+    (
+      config: {
+        mode: 'STATE_BATTLE' | 'MAP';
+        stateName: string;
+        districtName: string;
+        baseMap: MapDefinition;
+      },
+      fmt: MatchFormat
+    ) => {
+      clearMatchmakingTimers();
+      indianAudio.unlockAndStartMusic();
+
+      lobbyConfigRef.current = config;
+      setMatchFormat(fmt);
+
+      const stRec = getStateRecord(config.stateName);
+      const effectiveMap =
+        config.mode === 'STATE_BATTLE'
+          ? generateStateDistrictBattleMap(stRec.stateName, config.districtName, fmt)
+          : config.baseMap;
+
+      const selfParticipant = buildSelfParticipant(profile, 'player');
+      const rivalSlots =
+        config.mode === 'STATE_BATTLE'
+          ? getFactionsForFormat(fmt)
+          : fmt === 'SOLO'
+            ? []
+            : fmt === 'DUEL_1V1'
+              ? (['rival_1'] as FactionId[])
+              : (['rival_1', 'rival_2', 'rival_3'] as FactionId[]);
+
+      const fallbackRivals = generateRegionalOpponents(
+        stRec.regionId,
+        profile.mmr,
+        rivalSlots,
+        [profile.displayName],
+        profile,
+        fmt
+      );
+      const fullParticipants = [selfParticipant, ...fallbackRivals];
+      pendingLobbyLaunchRef.current = {
+        map: effectiveMap,
+        participants: fullParticipants,
+      };
+
+      setLobbyPlaceLabel(localizePlaceLabel(config.districtName, stRec.stateName, profile.language));
+      setMatchingParticipants([selfParticipant]);
+      setMatchReady(false);
+      setLobbyElapsedSec(0);
+      setView('MATCHMAKING');
+
+      // 1-second lobby clock
+      lobbyIntervalRef.current = window.setInterval(() => {
+        setLobbyElapsedSec((prev) => Math.min(60, prev + 1));
+      }, 1000);
+
+      const canUseOnlineQueue =
+        wsConnected &&
+        !profile.lowDataMode &&
+        config.mode === 'MAP' &&
+        config.baseMap.id === PVP_ARENA_MAP.id &&
+        fmt === 'ARENA_4P';
+
+      if (canUseOnlineQueue) {
+        multiplayerClient.joinRegionalQueue(profile.regionId);
+      }
+
+      if (fallbackRivals.length === 0) {
+        // Solo mode: quick prep then launch
+        const tSolo = window.setTimeout(() => {
+          setMatchReady(true);
+          const tGo = window.setTimeout(() => {
+            clearMatchmakingTimers();
+            launchBattleWithMap(effectiveMap, fullParticipants, 'player', false);
+            setMatchReady(false);
+          }, 700);
+          matchmakingTimersRef.current.push(tGo);
+        }, 1800);
+        matchmakingTimersRef.current.push(tSolo);
+        return;
+      }
+
+      // First 10 seconds: nobody joins yet (0s-10s).
+      // Between 10s and 60s: players join one-by-one realistically!
+      const joinScheduleMs =
+        fallbackRivals.length === 1
+          ? [12500]
+          : [12000, 26500, 42000];
+
+      fallbackRivals.forEach((rival, idx) => {
+        const delayMs = joinScheduleMs[idx] ?? 12000 + idx * 14000;
+        const tJoin = window.setTimeout(() => {
+          setMatchingParticipants((prev) => {
+            if (prev.some((p) => p.factionId === rival.factionId)) return prev;
+            return [...prev, rival];
+          });
+
+          if (idx === fallbackRivals.length - 1) {
+            setMatchReady(true);
+            const tLaunch = window.setTimeout(() => {
+              clearMatchmakingTimers();
+              launchBattleWithMap(effectiveMap, fullParticipants, 'player', false);
+              setMatchReady(false);
+            }, 900);
+            matchmakingTimersRef.current.push(tLaunch);
+          }
+        }, delayMs);
+        matchmakingTimersRef.current.push(tJoin);
+      });
+    },
+    [clearMatchmakingTimers, launchBattleWithMap, profile, wsConnected]
+  );
+
   const handleStartRegionalArena = (targetMap: MapDefinition = PVP_ARENA_MAP) => {
-    clearMatchmakingTimers();
-    indianAudio.unlockAndStartMusic();
-
-    const selfParticipant = buildSelfParticipant(profile, 'player');
-    setMatchingParticipants([selfParticipant]);
-    setMatchReady(false);
-    setView('MATCHMAKING');
-
-    const canUseOnlineQueue =
-      wsConnected &&
-      !profile.lowDataMode &&
-      targetMap.id === PVP_ARENA_MAP.id;
-
-    const joinedOnlineQueue = canUseOnlineQueue
-      ? multiplayerClient.joinRegionalQueue(profile.regionId)
-      : false;
-
-    const fallbackRivals = generateRegionalOpponents(
-      profile.regionId,
-      profile.mmr,
-      ['rival_1', 'rival_2', 'rival_3'],
-      [profile.displayName]
+    startStaggeredLobby(
+      {
+        mode: 'MAP',
+        stateName: profile.stateName,
+        districtName: profile.districtName,
+        baseMap: targetMap,
+      },
+      matchFormat
     );
+  };
 
-    const t1 = window.setTimeout(() => {
-      setMatchingParticipants((prev) =>
-        prev.length < 2 ? [selfParticipant, fallbackRivals[0]] : prev
-      );
-    }, 500);
-
-    const t2 = window.setTimeout(() => {
-      setMatchingParticipants((prev) =>
-        prev.length < 3 ? [selfParticipant, fallbackRivals[0], fallbackRivals[1]] : prev
-      );
-    }, 1050);
-
-    const t3 = window.setTimeout(() => {
-      if (!joinedOnlineQueue) {
-        const full = [selfParticipant, ...fallbackRivals];
-        setMatchingParticipants(full);
-        setMatchReady(true);
-        const tLaunch = window.setTimeout(() => {
-          launchBattleWithMap(targetMap, full, 'player', false);
-          setMatchReady(false);
-        }, 700);
-        matchmakingTimersRef.current.push(tLaunch);
-      }
-    }, 1600);
-
-    const tSafety = window.setTimeout(() => {
-      if (joinedOnlineQueue) {
-        multiplayerClient.cancelRegionalQueue();
-        const full = [selfParticipant, ...fallbackRivals];
-        setMatchingParticipants(full);
-        setMatchReady(true);
-        const tLaunch = window.setTimeout(() => {
-          launchBattleWithMap(targetMap, full, 'player', false);
-          setMatchReady(false);
-        }, 650);
-        matchmakingTimersRef.current.push(tLaunch);
-      }
-    }, 3600);
-
-    matchmakingTimersRef.current.push(t1, t2, t3, tSafety);
+  const handleLobbyStartNow = () => {
+    const pending = pendingLobbyLaunchRef.current;
+    if (!pending) return;
+    clearMatchmakingTimers();
+    multiplayerClient.cancelRegionalQueue();
+    setMatchingParticipants(pending.participants);
+    setMatchReady(true);
+    const tGo = window.setTimeout(() => {
+      launchBattleWithMap(pending.map, pending.participants, 'player', false);
+      setMatchReady(false);
+    }, 350);
+    matchmakingTimersRef.current.push(tGo);
   };
 
   const handleBattleComplete = useCallback(
@@ -420,7 +599,7 @@ export default function App() {
       const starsDelta = res.won
         ? map.mode === 'PVP_ARENA'
           ? 18
-          : 10
+          : 12
         : map.mode === 'PVP_ARENA'
           ? -4
           : 0;
@@ -428,11 +607,75 @@ export default function App() {
       const isCampaignNext =
         map.mode === 'CAMPAIGN' && map.levelNumber < CAMPAIGN_MAPS.length;
 
+      let resultSubtitle: string | undefined;
+      let nextBtnLabel: string | undefined;
+      let nextTarget: string | undefined;
+      let newlyReclaimedState: string | null = null;
+      let indiaCompletionBonus = 0;
+
+      if (map.mode === 'STATE_BATTLE' && map.stateName) {
+        const wonState = map.stateName;
+        if (res.won) {
+          const updatedConquered = profile.conqueredStates.includes(wonState)
+            ? profile.conqueredStates
+            : [...profile.conqueredStates, wonState];
+          let updatedContested = profile.contestedStates.filter((s) => s !== wonState);
+
+          // Living All-India Challenge: rivals can counter-attack a distant conquered border state!
+          if (
+            updatedConquered.length >= 2 &&
+            updatedConquered.length < ALL_INDIAN_STATES_AND_UTS.length &&
+            Math.random() < 0.45
+          ) {
+            const candidates = updatedConquered.filter(
+              (s) => s !== wonState && !updatedContested.includes(s)
+            );
+            if (candidates.length > 0) {
+              newlyReclaimedState = candidates[Math.floor(Math.random() * candidates.length)];
+              updatedContested = [...updatedContested, newlyReclaimedState];
+              setCounterAttackBanner(newlyReclaimedState);
+            } else {
+              setCounterAttackBanner(null);
+            }
+          } else {
+            setCounterAttackBanner(null);
+          }
+
+          if (
+            updatedConquered.length >= ALL_INDIAN_STATES_AND_UTS.length &&
+            updatedContested.length === 0
+          ) {
+            indiaCompletionBonus = 1200;
+            resultSubtitle = t(profile.language, 'fullIndiaVictory');
+            nextBtnLabel = t(profile.language, 'playAgain');
+            nextTarget = wonState;
+          } else {
+            nextTarget = getNextNeighborState(wonState, updatedConquered, updatedContested);
+            const locWon = localizeStateName(wonState, profile.language);
+            const locNext = localizeStateName(nextTarget, profile.language);
+            if (updatedContested.length > 0 && nextTarget === updatedContested[0]) {
+              resultSubtitle = `${locWon} · ${t(profile.language, 'counterAttackAlert')}: ${locNext}`;
+              nextBtnLabel = `${t(profile.language, 'reclaimState')}: ${locNext}`;
+            } else {
+              resultSubtitle = `${locWon} (${updatedConquered.length}/36) → ${locNext}`;
+              nextBtnLabel = `${t(profile.language, 'nextNeighborState')}: ${locNext}`;
+            }
+          }
+          setTargetBattleState(nextTarget);
+        } else {
+          nextTarget = wonState;
+          nextBtnLabel = t(profile.language, 'playAgain');
+        }
+      }
+
       setBattleResult({
         ...res,
-        coinsEarned: baseCoins,
-        starsEarned: starsDelta,
+        coinsEarned: baseCoins + indiaCompletionBonus,
+        starsEarned: starsDelta + (indiaCompletionBonus > 0 ? 150 : 0),
         hasNextLevel: isCampaignNext,
+        subtitle: resultSubtitle,
+        nextButtonLabel: nextBtnLabel,
+        nextTargetState: nextTarget,
       });
 
       setProfile((prev) => {
@@ -440,6 +683,28 @@ export default function App() {
           res.won && map.mode === 'CAMPAIGN'
             ? Math.min(CAMPAIGN_MAPS.length, Math.max(prev.levelUnlocked, map.levelNumber + 1))
             : prev.levelUnlocked;
+
+        let nextConquered = prev.conqueredStates;
+        let nextContested = prev.contestedStates;
+        let nextIndiaWins = prev.totalIndiaWins;
+
+        if (res.won && map.mode === 'STATE_BATTLE' && map.stateName) {
+          const wonState = map.stateName;
+          nextConquered = prev.conqueredStates.includes(wonState)
+            ? prev.conqueredStates
+            : [...prev.conqueredStates, wonState];
+          nextContested = prev.contestedStates.filter((s) => s !== wonState);
+
+          if (newlyReclaimedState && !nextContested.includes(newlyReclaimedState)) {
+            nextContested = [...nextContested, newlyReclaimedState];
+          }
+          if (
+            nextConquered.length >= ALL_INDIAN_STATES_AND_UTS.length &&
+            nextContested.length === 0
+          ) {
+            nextIndiaWins += 1;
+          }
+        }
 
         const updatedQuests = prev.quests.map((q) => {
           if (q.id === 'q_win' && res.won) return { ...q, currentCount: q.currentCount + 1 };
@@ -453,8 +718,11 @@ export default function App() {
         return {
           ...prev,
           levelUnlocked: nextLevelUnlocked,
-          coins: prev.coins + baseCoins,
-          stars: Math.max(0, prev.stars + starsDelta),
+          conqueredStates: nextConquered,
+          contestedStates: nextContested,
+          totalIndiaWins: nextIndiaWins,
+          coins: prev.coins + baseCoins + indiaCompletionBonus,
+          stars: Math.max(0, prev.stars + starsDelta + (indiaCompletionBonus > 0 ? 150 : 0)),
           mmr: Math.max(800, prev.mmr + (res.won ? 24 : -10)),
           festivePoints: prev.festivePoints + (res.won ? 35 : 12),
           quests: updatedQuests,
@@ -471,7 +739,7 @@ export default function App() {
         setSelectedLevel(map.levelNumber + 1);
       }
     },
-    [battleState, profile.activeFestival]
+    [battleState, profile]
   );
 
   const toggleBooster = (key: keyof ActiveBoosterSelection, cost: number) => {
@@ -494,10 +762,30 @@ export default function App() {
   ).length;
   const activeFestivalMeta =
     FESTIVE_EVENTS_META.find((f) => f.id === profile.activeFestival) ?? FESTIVE_EVENTS_META[0];
-  const districtGlyph = getDistrictSymbolGlyph(profile.districtSymbol);
-  const bulletGlyph = getBulletSymbolGlyph(profile.bulletSymbol);
+  const districtGlyph = getDistrictSymbolGlyph(
+    profile.districtSymbol,
+    profile.customDistrictEmoji
+  );
+  const bulletGlyph = getBulletSymbolGlyph(
+    profile.bulletSymbol,
+    profile.customBulletEmoji
+  );
   const bulletCatLabel =
-    BULLET_CATEGORIES.find((c) => c.id === profile.bulletCategory)?.label ?? 'Bullets';
+    BULLET_CATEGORIES.find((c) => c.id === profile.bulletCategory)?.label ?? 'Missiles';
+
+  const localizedOrigin = localizePlaceLabel(
+    profile.districtName,
+    profile.stateName,
+    lang
+  );
+  const localizedTargetState = localizeStateName(targetBattleState, lang);
+  const conqueredCount = profile.conqueredStates.length;
+  const contestedFirst = profile.contestedStates[0] ?? counterAttackBanner;
+  const suggestedNeighbor = getNextNeighborState(
+    profile.stateName,
+    profile.conqueredStates,
+    profile.contestedStates
+  );
 
   // =========================================================================
   // 1. FIRST-TIME ONBOARDING (State > District / Random + Symbols & Units)
@@ -524,7 +812,7 @@ export default function App() {
             <div className="p-3.5 rounded-2xl bg-white/85 border border-slate-200 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-xs font-bold text-slate-900 truncate">
-                  {districtGlyph} {profile.districtName}, {profile.stateName}
+                  {districtGlyph} {localizedOrigin}
                 </div>
                 <div className="text-[11px] text-slate-600 mt-0.5">
                   {bulletGlyph} {bulletCatLabel} · {t(lang, 'offlineReady')}
@@ -593,6 +881,7 @@ export default function App() {
             <button
               onClick={() => {
                 indianAudio.unlockAndStartMusic();
+                setTargetBattleState(profile.stateName);
                 setView('HUB');
               }}
               className="w-full py-4 rounded-2xl btn-tactile-green text-white font-extrabold font-display text-lg tracking-wide cursor-pointer shrink-0"
@@ -649,7 +938,9 @@ export default function App() {
             }}
             onNextOrReplay={() => {
               if (battleState.map.mode === 'STATE_BATTLE') {
-                handlePlayStateBattle();
+                handlePlayStateBattle(
+                  battleResult.nextTargetState ?? battleState.map.stateName
+                );
               } else if (battleState.map.mode === 'CAMPAIGN') {
                 const nextLvl =
                   battleResult.won && battleResult.hasNextLevel
@@ -786,6 +1077,7 @@ export default function App() {
               profile={profile}
               selectedLevel={selectedLevel}
               onSelectLevel={setSelectedLevel}
+              targetStateName={targetBattleState}
             />
           </div>
 
@@ -815,12 +1107,12 @@ export default function App() {
         </section>
 
         {/* Right Command Column */}
-        <aside className="lg:col-span-5 xl:col-span-4 flex flex-col gap-5">
+        <aside className="lg:col-span-5 xl:col-span-4 flex flex-col gap-4">
           {/* Player Identity & District / Bullet Summary */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 flex items-center justify-between gap-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <div
-                className="w-11 h-11 rounded-xl flex items-center justify-center text-white text-xl font-bold shrink-0 border-2 border-white shadow-xs"
+                className="w-12 h-12 rounded-xl flex items-center justify-center text-white text-2xl font-bold shrink-0 border-2 border-white shadow-xs"
                 style={{
                   backgroundColor: PLAYER_COLOR_PALETTES[profile.playerColorKey].baseHex,
                 }}
@@ -831,11 +1123,9 @@ export default function App() {
                 <div className="text-base font-extrabold text-slate-900 truncate">
                   {profile.displayName}
                 </div>
-                <div className="text-xs text-slate-500 flex items-center gap-1.5 mt-0.5 truncate">
+                <div className="text-xs text-slate-600 flex items-center gap-1.5 mt-0.5 truncate">
                   <MapPin className="w-3.5 h-3.5 text-orange-500 shrink-0" />
-                  <span className="truncate">
-                    {profile.districtName}, {profile.stateName}
-                  </span>
+                  <span className="truncate font-medium">{localizedOrigin}</span>
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
                   {bulletGlyph} {bulletCatLabel} · {profile.mmr} MMR
@@ -850,11 +1140,100 @@ export default function App() {
             </button>
           </div>
 
-          {/* Primary Play Card + Pre-Match Boosters */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+          {/* All-India Conquest Progress & Border Re-capture Alert */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-extrabold text-slate-900">
+                <Trophy className="w-4 h-4 text-amber-500 shrink-0" />
+                <span>{t(lang, 'allIndiaConquest')}</span>
+              </div>
+              <span className="text-xs font-extrabold text-emerald-700 tabular-nums">
+                {conqueredCount} / 36 {t(lang, 'statesConquered')}
+                {profile.totalIndiaWins > 0 ? ` · 🏆 ${profile.totalIndiaWins}` : ''}
+              </span>
+            </div>
+            <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+              <div
+                className="h-full bg-emerald-600 rounded-full transition-all duration-300"
+                style={{
+                  width: `${Math.max(3, Math.round((conqueredCount / 36) * 100))}%`,
+                }}
+              />
+            </div>
+
+            {contestedFirst ? (
+              <div className="p-2.5 rounded-xl bg-red-50 border border-red-200 flex items-center justify-between gap-2">
+                <div className="min-w-0 flex items-center gap-1.5 text-xs font-bold text-red-800">
+                  <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
+                  <span className="truncate">
+                    {t(lang, 'counterAttackAlert')}: {localizeStateName(contestedFirst, lang)}
+                  </span>
+                </div>
+                <button
+                  onClick={() => {
+                    setTargetBattleState(contestedFirst);
+                    handlePlayStateBattle(contestedFirst);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {t(lang, 'reclaimState')}
+                </button>
+              </div>
+            ) : (
+              conqueredCount > 0 &&
+              conqueredCount < 36 &&
+              suggestedNeighbor !== targetBattleState && (
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-600 truncate">
+                    {t(lang, 'nextNeighborState')}:{' '}
+                    <strong className="text-slate-900">
+                      {localizeStateName(suggestedNeighbor, lang)}
+                    </strong>
+                  </span>
+                  <button
+                    onClick={() => setTargetBattleState(suggestedNeighbor)}
+                    className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-[11px] shrink-0 cursor-pointer"
+                  >
+                    Select
+                  </button>
+                </div>
+              )
+            )}
+          </div>
+
+          {/* Primary Play Card + Match Format + Pre-Match Boosters */}
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5">
+            {/* Match Mode Strip */}
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { id: 'SOLO' as MatchFormat, key: 'matchModeSolo' },
+                  { id: 'DUEL_1V1' as MatchFormat, key: 'matchModeDuel' },
+                  { id: 'ARENA_4P' as MatchFormat, key: 'matchMode4P' },
+                  { id: 'TEAM_2V2' as MatchFormat, key: 'matchMode2v2' },
+                ]
+              ).map((m) => {
+                const active = matchFormat === m.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setMatchFormat(m.id)}
+                    className={`py-1.5 px-1.5 rounded-lg text-[11px] font-bold border transition truncate cursor-pointer ${
+                      active
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {t(lang, m.key)}
+                  </button>
+                );
+              })}
+            </div>
+
             {/* Boosters */}
             <div>
-              <div className="text-xs font-bold text-slate-500 mb-2.5">
+              <div className="text-xs font-bold text-slate-500 mb-2">
                 {t(lang, 'boosters')}
               </div>
               <div className="grid grid-cols-3 gap-2">
@@ -870,7 +1249,7 @@ export default function App() {
                     <button
                       key={key}
                       onClick={() => toggleBooster(key, cost)}
-                      className={`p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                      className={`p-2 rounded-xl border text-left transition cursor-pointer ${
                         active
                           ? 'bg-blue-50 border-blue-500 ring-1 ring-blue-500'
                           : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
@@ -889,24 +1268,26 @@ export default function App() {
               </div>
             </div>
 
-            {/* Dominant Primary CTA: Play Selected State District Battle */}
+            {/* Dominant Primary CTA: Play Target State District Battle */}
             <button
-              onClick={handlePlayStateBattle}
+              onClick={() => handlePlayStateBattle(targetBattleState)}
               className="w-full py-3.5 px-5 rounded-2xl btn-tactile-green text-white font-extrabold font-display text-lg tracking-wide flex flex-col items-center justify-center cursor-pointer"
             >
               <span className="flex items-center gap-2">
                 <MapPin className="w-5 h-5" />
-                <span>Conquer {profile.stateName}</span>
+                <span>Conquer {localizedTargetState}</span>
               </span>
               <span className="text-[11px] font-semibold text-emerald-100 mt-0.5">
-                Start in {profile.districtName} · Offline Ready
+                {targetBattleState === profile.stateName
+                  ? `${localizedOrigin} · ${t(lang, matchFormat === 'SOLO' ? 'matchModeSolo' : matchFormat === 'DUEL_1V1' ? 'matchModeDuel' : matchFormat === 'TEAM_2V2' ? 'matchMode2v2' : 'matchMode4P')}`
+                  : `${t(lang, 'nextNeighborState')} · ${t(lang, 'offlineReady')}`}
               </span>
             </button>
 
             {/* Secondary Campaign Button */}
             <button
               onClick={() => handlePlayCampaign(selectedLevel)}
-              className="w-full py-3 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
+              className="w-full py-2.5 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-sm flex items-center justify-center gap-2 transition cursor-pointer"
             >
               <Swords className="w-4 h-4" />
               <span>
@@ -914,11 +1295,24 @@ export default function App() {
               </span>
             </button>
 
-            {/* Regional Arena & Play with Friends Row */}
-            <div className="grid grid-cols-2 gap-3 pt-1">
+            {/* Match Lobby (10s-60s Staggered Lobby) & Play with Friends Row */}
+            <div className="grid grid-cols-2 gap-3 pt-0.5">
               <button
-                onClick={() => handleStartRegionalArena(PVP_ARENA_MAP)}
-                className="py-3.5 px-3 rounded-xl btn-tactile-blue text-white font-bold text-sm flex flex-col items-center justify-center gap-1 cursor-pointer"
+                onClick={() =>
+                  startStaggeredLobby(
+                    {
+                      mode: 'STATE_BATTLE',
+                      stateName: targetBattleState,
+                      districtName:
+                        targetBattleState === profile.stateName
+                          ? profile.districtName
+                          : getStateRecord(targetBattleState).capital,
+                      baseMap: PVP_ARENA_MAP,
+                    },
+                    matchFormat
+                  )
+                }
+                className="py-3 px-3 rounded-xl btn-tactile-blue text-white font-bold text-sm flex flex-col items-center justify-center gap-1 cursor-pointer"
               >
                 <Swords className="w-5 h-5" />
                 <span className="whitespace-nowrap">{t(lang, 'pvpArena')}</span>
@@ -929,7 +1323,7 @@ export default function App() {
                   setRoomError(null);
                   setFriendLobbyOpen(true);
                 }}
-                className="py-3.5 px-3 rounded-xl btn-tactile-saffron text-white font-bold text-sm flex flex-col items-center justify-center gap-1 cursor-pointer"
+                className="py-3 px-3 rounded-xl btn-tactile-saffron text-white font-bold text-sm flex flex-col items-center justify-center gap-1 cursor-pointer"
               >
                 <Users className="w-5 h-5" />
                 <span className="whitespace-nowrap">{t(lang, 'playWithFriends')}</span>
@@ -938,7 +1332,7 @@ export default function App() {
           </div>
 
           {/* Inclusive Festive Event Spotlight */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 flex items-center justify-between gap-4">
+          <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-4">
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 text-sm font-bold text-slate-900">
                 <Sparkles className="w-4 h-4 text-orange-500 shrink-0" />
@@ -1016,6 +1410,15 @@ export default function App() {
           profile={profile}
           participants={matchingParticipants}
           readyToLaunch={matchReady}
+          matchFormat={matchFormat}
+          lobbyElapsedSec={lobbyElapsedSec}
+          targetPlaceLabel={lobbyPlaceLabel}
+          onChangeFormat={(fmt) => {
+            if (lobbyConfigRef.current) {
+              startStaggeredLobby(lobbyConfigRef.current, fmt);
+            }
+          }}
+          onStartNow={handleLobbyStartNow}
           onCancel={() => {
             clearMatchmakingTimers();
             multiplayerClient.cancelRegionalQueue();

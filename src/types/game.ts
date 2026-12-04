@@ -27,6 +27,14 @@ export type FactionId = 'neutral' | 'player' | 'rival_1' | 'rival_2' | 'rival_3'
 
 export type EmblemType = 'PEACOCK' | 'LION' | 'TIGER' | 'ELEPHANT' | 'FORT';
 
+export type DistrictSymbolCategory =
+  | 'ALL'
+  | 'FAITH'
+  | 'POLITICAL'
+  | 'HOUSES'
+  | 'FLOWERS'
+  | 'FUN';
+
 export type DistrictSymbolId =
   | 'STAR'
   | 'CRESCENT'
@@ -36,6 +44,7 @@ export type DistrictSymbolId =
   | 'DHARMA_WHEEL'
   | 'PEACE_DOVE'
   | 'DIYA'
+  | 'PRAYER_HANDS'
   | 'HAMMER_SICKLE'
   | 'HAND_PALM'
   | 'LOTUS'
@@ -44,8 +53,22 @@ export type DistrictSymbolId =
   | 'RISING_SUN'
   | 'TWO_LEAVES'
   | 'BROOM'
+  | 'TORCH_FLAME'
+  | 'HOUSE'
+  | 'HOME_GARDEN'
+  | 'FORT_CASTLE'
+  | 'CIVIC_HALL'
+  | 'CITY_TOWER'
+  | 'HIBISCUS'
+  | 'CHERRY_BLOSSOM'
+  | 'SUNFLOWER'
+  | 'ROSE'
+  | 'TULIP'
+  | 'BOUQUET'
+  | 'HEART_RED'
   | 'CROWN'
-  | 'SHIELD';
+  | 'SHIELD'
+  | 'TROPHY';
 
 export type BulletCategory =
   | 'BULLET'
@@ -68,9 +91,15 @@ export type BulletSymbolId =
   | 'CRESCENT_SHOT'
   | 'HEART_PULSE'
   | 'PEACE_WING'
-  | 'LIGHTNING_BOLT';
+  | 'LIGHTNING_BOLT'
+  | 'HOUSE_UNIT'
+  | 'FLOWER_UNIT'
+  | 'ROSE_UNIT'
+  | 'FLAME_UNIT';
 
 export type ForeignAidTargetMode = 'SELECTED' | 'ALL_CONQUERED';
+
+export type MatchFormat = 'SOLO' | 'DUEL_1V1' | 'ARENA_4P' | 'TEAM_2V2';
 
 export type PlayerColorKey =
   | 'PEACOCK_BLUE'
@@ -97,13 +126,16 @@ export type MusicTheme = 'CLASSICAL_SITAR' | 'FESTIVE_DHOL' | 'CARNATIC_VEENA';
 export interface FactionPalette {
   id: FactionId;
   name: string;
+  teamId: string;
   baseHex: string;
   lightHex: string;
   darkHex: string;
   strokeHex: string;
   emblem: EmblemType;
   districtSymbol: DistrictSymbolId;
+  customDistrictEmoji?: string;
   bulletSymbol: BulletSymbolId;
+  customBulletEmoji?: string;
   bulletColorHex: string;
   projectile: ProjectileStyle;
 }
@@ -138,6 +170,7 @@ export interface MapDefinition {
   regionLabel: string;
   difficulty: 'EASY' | 'MEDIUM' | 'HARD' | 'ARENA';
   mode: 'CAMPAIGN' | 'PVP_ARENA' | 'FESTIVE' | 'STATE_BATTLE';
+  stateName?: string;
   viewBox: { width: number; height: number };
   nodes: MapNodeTemplate[];
   hazards: HazardZoneTemplate[];
@@ -259,14 +292,18 @@ export interface FloatingEmote {
 export interface MatchParticipant {
   id: string;
   factionId: FactionId;
+  teamId: string;
   displayName: string;
   stateName: string;
   districtName?: string;
   regionId: IndianRegionId;
   avatarInitials: string;
   avatarBg: string;
+  colorKey: PlayerColorKey;
   districtSymbol: DistrictSymbolId;
+  customDistrictEmoji?: string;
   bulletSymbol: BulletSymbolId;
+  customBulletEmoji?: string;
   bulletColorHex: string;
   mmr: number;
   stars: number;
@@ -317,10 +354,15 @@ export interface PlayerProfile {
   language: LanguageCode;
   playerColorKey: PlayerColorKey;
   districtSymbol: DistrictSymbolId;
+  customDistrictEmoji?: string;
   bulletCategory: BulletCategory;
   bulletSymbol: BulletSymbolId;
+  customBulletEmoji?: string;
   bulletColorHex: string; // 'MATCH_DISTRICT' or hex string
   foreignAidTargetMode: ForeignAidTargetMode;
+  conqueredStates: string[];
+  contestedStates: string[];
+  totalIndiaWins: number;
   levelUnlocked: number;
   mmr: number;
   stars: number;
