@@ -496,6 +496,7 @@ interface BattleResultModalProps {
   participants?: MatchParticipant[];
   friendNames?: string[];
   onAddFriend?: (participant: MatchParticipant) => void;
+  onInspectParticipant?: (participant: MatchParticipant) => void;
   onShareToWall?: () => void;
   bonusClaimed: boolean;
   onClaimBonus: () => void;
@@ -509,6 +510,7 @@ export const BattleResultModal: React.FC<BattleResultModalProps> = ({
   participants = [],
   friendNames = [],
   onAddFriend,
+  onInspectParticipant,
   onShareToWall,
   bonusClaimed,
   onClaimBonus,
@@ -576,7 +578,7 @@ export const BattleResultModal: React.FC<BattleResultModalProps> = ({
           </div>
         )}
 
-        {/* Match Participants -> Add Friend */}
+        {/* Match Challengers -> View Profile & Add Friend */}
         {rivals.length > 0 && onAddFriend && (
           <div className="text-left space-y-2 pt-1 border-t border-slate-100">
             <div className="text-xs font-bold text-slate-600">Match Challengers</div>
@@ -589,7 +591,11 @@ export const BattleResultModal: React.FC<BattleResultModalProps> = ({
                     key={rv.id}
                     className="px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2"
                   >
-                    <div className="min-w-0 flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onInspectParticipant?.(rv)}
+                      className="min-w-0 flex items-center gap-2 text-left cursor-pointer group"
+                    >
                       <span
                         className="w-6 h-6 rounded-lg flex items-center justify-center text-white text-xs shrink-0"
                         style={{ backgroundColor: rv.avatarBg }}
@@ -597,14 +603,14 @@ export const BattleResultModal: React.FC<BattleResultModalProps> = ({
                         {sym}
                       </span>
                       <div className="min-w-0">
-                        <div className="text-xs font-bold text-slate-900 truncate">
+                        <div className="text-xs font-bold text-slate-900 group-hover:text-blue-700 truncate">
                           {rv.displayName}
                         </div>
                         <div className="text-[11px] text-slate-500 truncate">
                           {localizePlaceLabel(rv.districtName, rv.stateName, lang)}
                         </div>
                       </div>
-                    </div>
+                    </button>
                     <button
                       type="button"
                       disabled={isFriend}

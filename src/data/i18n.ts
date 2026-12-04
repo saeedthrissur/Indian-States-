@@ -160,6 +160,16 @@ const EN: TranslationDict = {
   offlineOnlyFestivalNotice: 'Custom festival themes apply only in Offline Play and will not appear in online rooms.',
   customCommander: 'Add Custom Offline Commander',
   customFestival: 'Add Custom Offline Festival',
+  playerLevelLabel: 'Level',
+  xpLabel: 'XP',
+  clanPrivacyPublic: 'Public',
+  clanPrivacyRequest: 'Request to Join',
+  clanPrivacyPrivate: 'Private',
+  clanRulesLabel: 'Clan Rules',
+  discoverPlayers: 'Find Players',
+  chatDisappearingNotice: 'Messages auto-disappear after 30 days',
+  socialPresetOnceHint: 'Tap a suggested update below to post once on the Social Wall',
+  viewProfile: 'View Profile',
 };
 
 const HI: TranslationDict = {

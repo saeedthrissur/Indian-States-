@@ -1,4 +1,14 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Hand,
+  Minus,
+  Plus,
+  RotateCcw,
+} from 'lucide-react';
 import { OFFICIAL_INDIA_STATES } from '../data/indiaGeoMaps';
 import { CAMPAIGN_MAPS } from '../data/indianMaps';
 import { getDistrictSymbolGlyph, getFactionPalettes } from '../data/indianProfiles';
@@ -77,6 +87,8 @@ const COMPACT_SHORT_LABELS: Record<string, string> = {
   'Dadra and Nagar Haveli and Daman and Diu': 'DNHDD',
 };
 
+const BASE_VB = { x: 30, y: 62, w: 742, h: 842 };
+
 export const IndiaHubMap: React.FC<IndiaHubMapProps> = ({
   profile,
   selectedLevel,
@@ -84,6 +96,143 @@ export const IndiaHubMap: React.FC<IndiaHubMapProps> = ({
   onSelectState,
   targetStateName,
 }) => {
+  const [zoom, setZoom] = useState(1);
+  const [pan, setPan] = useState({ x: 0, y: 0 }); // pan in SVG coordinate units
+  const [panMode, setPanMode] = useState(false);
+
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const pointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
+  const pinchStartRef = useRef<{ dist: number; zoom: number; midX: number; midY: number; pan: { x: number; y: number } } | null>(null);
+  const singleDragRef = useRef<{ active: boolean; startX: number; startY: number; startPan: { x: number; y: number }; moved: boolean }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    startPan: { x: 0, y: 0 },
+    moved: false,
+  });
+  const suppressClickRef = useRef(false);
+
+  const clampPan = (nx: number, ny: number, z: number) => {
+    const maxPanX = ((z - 1) / z) * (BASE_VB.w * 0.55);
+    const maxPanY = ((z - 1) / z) * (BASE_VB.h * 0.55);
+    return {
+      x: Math.max(-maxPanX, Math.min(maxPanX, nx)),
+      y: Math.max(-maxPanY, Math.min(maxPanY, ny)),
+    };
+  };
+
+  const applyZoom = (nextZ: number) => {
+    const clamped = Math.max(1, Math.min(3.5, Number(nextZ.toFixed(2))));
+    setZoom(clamped);
+    setPan((prev) => clampPan(prev.x, prev.y, clamped));
+    if (clamped <= 1.02) setPanMode(false);
+  };
+
+  const nudgePan = (dx: number, dy: number) => {
+    setPan((prev) => clampPan(prev.x + dx / zoom, prev.y + dy / zoom, zoom));
+  };
+
+  const handleResetView = () => {
+    setZoom(1);
+    setPan({ x: 0, y: 0 });
+    setPanMode(false);
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointersRef.current.size === 2) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      pinchStartRef.current = {
+        dist: Math.max(10, dist),
+        zoom,
+        midX: (pts[0].x + pts[1].x) / 2,
+        midY: (pts[0].y + pts[1].y) / 2,
+        pan: { ...pan },
+      };
+      singleDragRef.current.active = false;
+      suppressClickRef.current = true;
+    } else if (pointersRef.current.size === 1) {
+      singleDragRef.current = {
+        active: true,
+        startX: e.clientX,
+        startY: e.clientY,
+        startPan: { ...pan },
+        moved: false,
+      };
+      suppressClickRef.current = false;
+    }
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (!pointersRef.current.has(e.pointerId)) return;
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    const rect = svgRef.current?.getBoundingClientRect();
+    const scaleX = rect ? (BASE_VB.w / zoom) / Math.max(100, rect.width) : 1;
+    const scaleY = rect ? (BASE_VB.h / zoom) / Math.max(100, rect.height) : 1;
+
+    if (pointersRef.current.size === 2 && pinchStartRef.current) {
+      const pts = Array.from(pointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      const ratio = dist / pinchStartRef.current.dist;
+      const nextZ = Math.max(1, Math.min(3.5, pinchStartRef.current.zoom * ratio));
+      const dxPx = midX - pinchStartRef.current.midX;
+      const dyPx = midY - pinchStartRef.current.midY;
+      setZoom(Number(nextZ.toFixed(2)));
+      setPan(
+        clampPan(
+          pinchStartRef.current.pan.x - dxPx * scaleX,
+          pinchStartRef.current.pan.y - dyPx * scaleY,
+          nextZ
+        )
+      );
+      suppressClickRef.current = true;
+      return;
+    }
+
+    if (singleDragRef.current.active && (panMode || zoom > 1.02)) {
+      const dxPx = e.clientX - singleDragRef.current.startX;
+      const dyPx = e.clientY - singleDragRef.current.startY;
+      if (Math.hypot(dxPx, dyPx) > 6) {
+        singleDragRef.current.moved = true;
+        suppressClickRef.current = true;
+        setPan(
+          clampPan(
+            singleDragRef.current.startPan.x - dxPx * scaleX,
+            singleDragRef.current.startPan.y - dyPx * scaleY,
+            zoom
+          )
+        );
+      }
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
+    pointersRef.current.delete(e.pointerId);
+    if (pointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+    if (pointersRef.current.size === 0) {
+      singleDragRef.current.active = false;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 40);
+    }
+  };
+
+  const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.25 : -0.25;
+    applyZoom(zoom + delta);
+  };
+
+  const vbW = BASE_VB.w / zoom;
+  const vbH = BASE_VB.h / zoom;
+  const vbX = BASE_VB.x + (BASE_VB.w - vbW) / 2 + pan.x;
+  const vbY = BASE_VB.y + (BASE_VB.h - vbH) / 2 + pan.y;
+
   const palettes = getFactionPalettes(profile);
   const playerColor = palettes.player.baseHex;
   const playerLight = palettes.player.lightHex;
@@ -108,9 +257,109 @@ export const IndiaHubMap: React.FC<IndiaHubMapProps> = ({
 
   return (
     <div className="relative w-full h-full flex items-center justify-center p-1 sm:p-2">
+      {/* Map Zoom (+ / - / Reset) & Cursor Pan Controls */}
+      <div className="absolute top-3 right-3 z-10 flex flex-col items-end gap-1.5">
+        <div className="bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl shadow-sm p-1 flex flex-col gap-1">
+          <button
+            type="button"
+            title="Zoom In"
+            onClick={() => applyZoom(zoom + 0.4)}
+            className="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            title="Zoom Out"
+            onClick={() => applyZoom(zoom - 0.4)}
+            disabled={zoom <= 1}
+            className="w-8 h-8 rounded-lg hover:bg-slate-100 disabled:opacity-35 flex items-center justify-center text-slate-700 cursor-pointer"
+          >
+            <Minus className="w-4 h-4" />
+          </button>
+          {zoom > 1.02 && (
+            <>
+              <button
+                type="button"
+                title="Move Map Cursor"
+                onClick={() => setPanMode((v) => !v)}
+                className={`w-8 h-8 rounded-lg flex items-center justify-center cursor-pointer transition ${
+                  panMode
+                    ? 'bg-slate-900 text-white'
+                    : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <Hand className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                title="Reset View"
+                onClick={handleResetView}
+                className="w-8 h-8 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* Directional Cursor Buttons shown when zoomed in */}
+        {zoom > 1.02 && (
+          <div className="bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl shadow-sm p-1 grid grid-cols-3 gap-0.5 w-[88px]">
+            <div />
+            <button
+              type="button"
+              aria-label="Pan Up"
+              onClick={() => nudgePan(0, -110)}
+              className="w-6 h-6 rounded hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+            >
+              <ArrowUp className="w-3.5 h-3.5" />
+            </button>
+            <div />
+            <button
+              type="button"
+              aria-label="Pan Left"
+              onClick={() => nudgePan(-110, 0)}
+              className="w-6 h-6 rounded hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+            </button>
+            <div className="text-[9px] font-bold text-slate-500 flex items-center justify-center tabular-nums">
+              {zoom.toFixed(1)}x
+            </div>
+            <button
+              type="button"
+              aria-label="Pan Right"
+              onClick={() => nudgePan(110, 0)}
+              className="w-6 h-6 rounded hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+            >
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <div />
+            <button
+              type="button"
+              aria-label="Pan Down"
+              onClick={() => nudgePan(0, 110)}
+              className="w-6 h-6 rounded hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+            >
+              <ArrowDown className="w-3.5 h-3.5" />
+            </button>
+            <div />
+          </div>
+        )}
+      </div>
+
       <svg
-        viewBox="30 62 742 842"
-        className="w-full h-full max-h-[600px] drop-shadow-[0_12px_20px_rgba(15,23,42,0.12)]"
+        ref={svgRef}
+        viewBox={`${vbX.toFixed(1)} ${vbY.toFixed(1)} ${vbW.toFixed(1)} ${vbH.toFixed(1)}`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onWheel={handleWheel}
+        className={`w-full h-full max-h-[600px] drop-shadow-[0_12px_20px_rgba(15,23,42,0.12)] touch-none ${
+          panMode ? 'cursor-grab active:cursor-grabbing' : ''
+        }`}
         role="img"
         aria-label="Official Map of India States and Union Territories"
       >
@@ -204,7 +453,10 @@ export const IndiaHubMap: React.FC<IndiaHubMapProps> = ({
           return (
             <g
               key={st.stateName}
-              onClick={() => onSelectState?.(st.stateName)}
+              onClick={() => {
+                if (suppressClickRef.current) return;
+                onSelectState?.(st.stateName);
+              }}
               className={onSelectState ? 'cursor-pointer' : ''}
             >
               {st.polygons.map((ring, idx) => (
@@ -286,7 +538,10 @@ export const IndiaHubMap: React.FC<IndiaHubMapProps> = ({
             <g
               key={m.id}
               transform={`translate(${pos.x}, ${pos.y})`}
-              onClick={() => isUnlocked && onSelectLevel(m.levelNumber)}
+              onClick={() => {
+                if (suppressClickRef.current) return;
+                if (isUnlocked) onSelectLevel(m.levelNumber);
+              }}
               className={isUnlocked ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}
             >
               {isSelected && (

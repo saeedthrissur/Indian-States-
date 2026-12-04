@@ -1,8 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
   ChevronLeft,
+  Hand,
   MessageCircle,
+  Minus,
   Plane,
+  Plus,
+  RotateCcw,
   Shield,
   Volume2,
   VolumeX,
@@ -143,6 +151,85 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
   });
 
   const [emoteMenuOpen, setEmoteMenuOpen] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const [panMode, setPanMode] = useState(false);
+
+  // Refs synced with React state for zero-latency 60fps canvas rendering & hit-testing
+  const zoomRef = useRef(1);
+  const panRef = useRef<Point>({ x: 0, y: 0 });
+  const activePointersRef = useRef<Map<number, Point>>(new Map());
+  const pinchStateRef = useRef<{
+    dist: number;
+    mid: Point;
+    startZoom: number;
+    startPan: Point;
+  } | null>(null);
+  const singlePanRef = useRef<{
+    active: boolean;
+    startClient: Point;
+    startPan: Point;
+  } | null>(null);
+
+  const computeBattleTransform = (
+    cw: number,
+    ch: number,
+    vw: number,
+    vh: number,
+    zoom: number,
+    pan: Point
+  ) => {
+    const padX = 24;
+    const padTop = 74;
+    const padBottom = 88;
+    const availW = Math.max(100, cw - padX * 2);
+    const availH = Math.max(100, ch - padTop - padBottom);
+    const baseScale = Math.min(availW / vw, availH / vh);
+    const scale = baseScale * zoom;
+    const maxPanX = Math.max(40, vw * scale * 0.48);
+    const maxPanY = Math.max(40, vh * scale * 0.48);
+    const clampedPanX = Math.max(-maxPanX, Math.min(maxPanX, pan.x));
+    const clampedPanY = Math.max(-maxPanY, Math.min(maxPanY, pan.y));
+    const offsetX = (cw - vw * scale) / 2 + clampedPanX;
+    const offsetY = padTop + (availH - vh * scale) / 2 + clampedPanY;
+    return { scale, offsetX, offsetY, clampedPanX, clampedPanY, maxPanX, maxPanY };
+  };
+
+  const applyZoom = (next: number) => {
+    const clamped = Math.max(1, Math.min(3.2, Number(next.toFixed(2))));
+    zoomRef.current = clamped;
+    if (clamped <= 1.02) {
+      panRef.current = { x: 0, y: 0 };
+      setPanMode(false);
+    }
+    setZoomLevel(clamped);
+  };
+
+  const nudgePan = (dx: number, dy: number) => {
+    const nextX = panRef.current.x + dx;
+    const nextY = panRef.current.y + dy;
+    const container = containerRef.current;
+    if (container) {
+      const rect = container.getBoundingClientRect();
+      const tRes = computeBattleTransform(
+        rect.width,
+        rect.height,
+        simRef.current.map.viewBox.width,
+        simRef.current.map.viewBox.height,
+        zoomRef.current,
+        { x: nextX, y: nextY }
+      );
+      panRef.current = { x: tRes.clampedPanX, y: tRes.clampedPanY };
+    } else {
+      panRef.current = { x: nextX, y: nextY };
+    }
+  };
+
+  const resetCamera = () => {
+    zoomRef.current = 1;
+    panRef.current = { x: 0, y: 0 };
+    setZoomLevel(1);
+    setPanMode(false);
+  };
 
   const palettes = useMemo(
     () => getFactionPalettes(profile, initialState.participants),
@@ -179,15 +266,16 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
     const getTransform = (canvasWidth: number, canvasHeight: number) => {
       const vw = simRef.current.map.viewBox.width;
       const vh = simRef.current.map.viewBox.height;
-      const padX = 24;
-      const padTop = 74;
-      const padBottom = 88;
-      const availW = Math.max(100, canvasWidth - padX * 2);
-      const availH = Math.max(100, canvasHeight - padTop - padBottom);
-      const scale = Math.min(availW / vw, availH / vh);
-      const offsetX = (canvasWidth - vw * scale) / 2;
-      const offsetY = padTop + (availH - vh * scale) / 2;
-      return { scale, offsetX, offsetY };
+      const t = computeBattleTransform(
+        canvasWidth,
+        canvasHeight,
+        vw,
+        vh,
+        zoomRef.current,
+        panRef.current
+      );
+      panRef.current = { x: t.clampedPanX, y: t.clampedPanY };
+      return { scale: t.scale, offsetX: t.offsetX, offsetY: t.offsetY };
     };
 
     const drawPolygon = (ctx: CanvasRenderingContext2D, pts: Point[]) => {
@@ -982,27 +1070,55 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
     const container = containerRef.current;
     if (!container) return null;
     const rect = container.getBoundingClientRect();
-    const cw = rect.width;
-    const ch = rect.height;
-    const vw = simRef.current.map.viewBox.width;
-    const vh = simRef.current.map.viewBox.height;
-    const padX = 24;
-    const padTop = 74;
-    const padBottom = 88;
-    const availW = Math.max(100, cw - padX * 2);
-    const availH = Math.max(100, ch - padTop - padBottom);
-    const scale = Math.min(availW / vw, availH / vh);
-    const offsetX = (cw - vw * scale) / 2;
-    const offsetY = padTop + (availH - vh * scale) / 2;
+    const t = computeBattleTransform(
+      rect.width,
+      rect.height,
+      simRef.current.map.viewBox.width,
+      simRef.current.map.viewBox.height,
+      zoomRef.current,
+      panRef.current
+    );
     return {
-      x: (clientX - rect.left - offsetX) / scale,
-      y: (clientY - rect.top - offsetY) / scale,
+      x: (clientX - rect.left - t.offsetX) / t.scale,
+      y: (clientY - rect.top - t.offsetY) / t.scale,
     };
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     indianAudio.unlockAndStartMusic();
-    e.currentTarget.setPointerCapture(e.pointerId);
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture unsupported
+    }
+    activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+    // Two-finger pinch zoom & drag pan
+    if (activePointersRef.current.size === 2) {
+      dragRef.current.active = false;
+      singlePanRef.current = null;
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+      pinchStateRef.current = {
+        dist,
+        mid,
+        startZoom: zoomRef.current,
+        startPan: { ...panRef.current },
+      };
+      return;
+    }
+
+    // Single-finger / mouse Pan Cursor Mode
+    if (panMode && activePointersRef.current.size === 1) {
+      singlePanRef.current = {
+        active: true,
+        startClient: { x: e.clientX, y: e.clientY },
+        startPan: { ...panRef.current },
+      };
+      return;
+    }
+
     const pt = toVirtualCoords(e.clientX, e.clientY);
     if (!pt) return;
 
@@ -1037,6 +1153,41 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    }
+
+    if (activePointersRef.current.size === 2 && pinchStateRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const newDist = Math.max(12, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+      const newMid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+      const ratio = newDist / pinchStateRef.current.dist;
+      const nextZoom = Math.max(
+        1,
+        Math.min(3.2, Number((pinchStateRef.current.startZoom * ratio).toFixed(2)))
+      );
+      zoomRef.current = nextZoom;
+      setZoomLevel(nextZoom);
+
+      const dx = newMid.x - pinchStateRef.current.mid.x;
+      const dy = newMid.y - pinchStateRef.current.mid.y;
+      panRef.current = {
+        x: pinchStateRef.current.startPan.x + dx,
+        y: pinchStateRef.current.startPan.y + dy,
+      };
+      return;
+    }
+
+    if (singlePanRef.current?.active) {
+      const dx = e.clientX - singlePanRef.current.startClient.x;
+      const dy = e.clientY - singlePanRef.current.startClient.y;
+      panRef.current = {
+        x: singlePanRef.current.startPan.x + dx,
+        y: singlePanRef.current.startPan.y + dy,
+      };
+      return;
+    }
+
     if (!dragRef.current.active) return;
     const pt = toVirtualCoords(e.clientX, e.clientY);
     if (!pt) return;
@@ -1062,7 +1213,19 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
     }
   };
 
-  const handlePointerUp = () => {
+  const handlePointerUp = (e?: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e) {
+      activePointersRef.current.delete(e.pointerId);
+    } else {
+      activePointersRef.current.clear();
+    }
+    if (activePointersRef.current.size < 2) {
+      pinchStateRef.current = null;
+    }
+    if (singlePanRef.current?.active) {
+      singlePanRef.current = null;
+      return;
+    }
     if (!dragRef.current.active) return;
     const { queuedSourceIds, hoverTargetId, startNodeId, movedDistance } = dragRef.current;
     dragRef.current.active = false;
@@ -1087,6 +1250,11 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
         }
       }
     }
+  };
+
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    const delta = e.deltaY < 0 ? 0.2 : -0.2;
+    applyZoom(zoomRef.current + delta);
   };
 
   const handleActivateAbility = () => {
@@ -1133,8 +1301,102 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="w-full h-full block game-canvas-touch cursor-crosshair"
+        onWheel={handleWheel}
+        className={`w-full h-full block game-canvas-touch ${
+          panMode ? 'cursor-grab active:cursor-grabbing' : 'cursor-crosshair'
+        }`}
       />
+
+      {/* Battle Map Zoom (+/-), Hand Pan Cursor & Directional Arrow Controls */}
+      <div className="pointer-events-auto absolute top-20 left-3 z-10 flex flex-col gap-1.5 items-start">
+        <div className="flex items-center gap-1 bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl shadow-sm p-1">
+          <button
+            type="button"
+            aria-label="Zoom In"
+            onClick={() => applyZoom(zoomLevel + 0.35)}
+            className="w-7 h-7 rounded-lg hover:bg-slate-100 active:scale-95 flex items-center justify-center text-slate-800 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Zoom Out"
+            onClick={() => applyZoom(zoomLevel - 0.35)}
+            disabled={zoomLevel <= 1}
+            className="w-7 h-7 rounded-lg hover:bg-slate-100 active:scale-95 flex items-center justify-center text-slate-800 disabled:opacity-40 cursor-pointer"
+          >
+            <Minus className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            aria-label="Toggle Move Map Cursor"
+            title={panMode ? 'Switch to Attack Mode' : 'Move Map Window'}
+            onClick={() => setPanMode((v) => !v)}
+            className={`w-7 h-7 rounded-lg flex items-center justify-center transition cursor-pointer ${
+              panMode
+                ? 'bg-slate-900 text-white'
+                : 'hover:bg-slate-100 text-slate-700'
+            }`}
+          >
+            <Hand className="w-3.5 h-3.5" />
+          </button>
+          {zoomLevel > 1.02 && (
+            <button
+              type="button"
+              aria-label="Reset Zoom"
+              onClick={resetCamera}
+              className="w-7 h-7 rounded-lg hover:bg-slate-100 active:scale-95 flex items-center justify-center text-slate-600 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Directional Cursor Arrows when zoomed in */}
+        {zoomLevel > 1.02 && (
+          <div className="bg-white/95 backdrop-blur-xs border border-slate-200 rounded-xl shadow-sm p-1 grid grid-cols-3 gap-0.5 w-[84px]">
+            <div />
+            <button
+              type="button"
+              aria-label="Move Map Up"
+              onClick={() => nudgePan(0, 85)}
+              className="w-6 h-6 rounded hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+            >
+              <ArrowUp className="w-3.5 h-3.5" />
+            </button>
+            <div />
+            <button
+              type="button"
+              aria-label="Move Map Left"
+              onClick={() => nudgePan(85, 0)}
+              className="w-6 h-6 rounded hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+            </button>
+            <div className="text-[9px] font-bold text-slate-500 flex items-center justify-center tabular-nums">
+              {zoomLevel.toFixed(1)}x
+            </div>
+            <button
+              type="button"
+              aria-label="Move Map Right"
+              onClick={() => nudgePan(-85, 0)}
+              className="w-6 h-6 rounded hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+            >
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <div />
+            <button
+              type="button"
+              aria-label="Move Map Down"
+              onClick={() => nudgePan(0, -85)}
+              className="w-6 h-6 rounded hover:bg-slate-100 flex items-center justify-center text-slate-700 cursor-pointer"
+            >
+              <ArrowDown className="w-3.5 h-3.5" />
+            </button>
+            <div />
+          </div>
+        )}
+      </div>
 
       {/* Top HUD Bar: Exit + Dominance Meter + Sound Toggle */}
       <div className="pointer-events-none absolute top-0 left-0 right-0 px-4 pt-3 flex items-center justify-between gap-3">

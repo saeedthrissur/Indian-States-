@@ -370,6 +370,8 @@ export interface QuestItem {
   claimed: boolean;
 }
 
+export type ClanPrivacyType = 'PUBLIC' | 'REQUEST' | 'PRIVATE';
+
 export interface ClanInfo {
   id: string;
   name: string;
@@ -382,6 +384,29 @@ export interface ClanInfo {
   trophies: number;
   wins: number;
   motto: string;
+  privacy?: ClanPrivacyType;
+  minLevel?: number;
+  minConqueredStates?: number;
+  allowedState?: string; // 'ALL_INDIA' or specific stateName
+  clanRules?: string;
+  inviteCode?: string;
+}
+
+export type ChatActionKind =
+  | 'TEXT'
+  | 'GIFT'
+  | 'REQUEST_CURRENCY'
+  | 'MATCH_INVITE'
+  | 'CLAN_INVITE';
+
+export interface ChatActionPayload {
+  currency?: 'GOLD' | 'SILVER' | 'TECH' | 'GEMS';
+  amount?: number;
+  stateName?: string;
+  format?: MatchFormat;
+  clanId?: string;
+  clanName?: string;
+  fulfilled?: boolean;
 }
 
 export interface ChatMessageItem {
@@ -389,6 +414,8 @@ export interface ChatMessageItem {
   sender: 'SELF' | 'FRIEND';
   text: string;
   giftNote?: string;
+  actionKind?: ChatActionKind;
+  actionPayload?: ChatActionPayload;
   timestamp: number;
 }
 
@@ -408,16 +435,49 @@ export interface FriendRecord {
   messages: ChatMessageItem[];
 }
 
-export interface SocialPost {
+export interface SocialReply {
   id: string;
   authorName: string;
   authorPlace: string;
+  authorGlyph: string;
+  authorColorHex: string;
+  text: string;
+  createdAt: number;
+}
+
+export interface SocialComment {
+  id: string;
+  authorName: string;
+  authorPlace: string;
+  authorGlyph: string;
+  authorColorHex: string;
+  text: string;
+  createdAt: number;
+  replies: SocialReply[];
+}
+
+export interface SocialPost {
+  id: string;
+  authorId?: string;
+  authorName: string;
+  authorPlace: string;
+  stateName?: string;
+  districtName?: string;
   authorSymbolGlyph: string;
   authorColorHex: string;
   badgeLabel?: string;
   content: string;
   likes: number;
   likedBySelf?: boolean;
+  likedByNames?: string[];
+  reactions?: {
+    fire: number;
+    clap: number;
+  };
+  reactedBySelf?: 'fire' | 'clap' | null;
+  reshares?: number;
+  resharedBySelf?: boolean;
+  comments?: SocialComment[];
   giftReceivedCount: number;
   createdAt: number;
 }
@@ -447,6 +507,8 @@ export interface PlayerProfile {
   conqueredStates: string[];
   contestedStates: string[];
   totalIndiaWins: number;
+  xp: number;
+  playerLevel: number;
   seasonId: number;
   seasonPoints: number;
   rankTier: RankTierId;
@@ -459,11 +521,18 @@ export interface PlayerProfile {
   upgradeTokens: number;
   ownedCosmeticIds: string[];
   extraWheelTickets: number;
+  silverTickets: number;
+  goldTickets: number;
+  royalTickets: number;
   lastWheelSpinDate: string;
   clanId: string | null;
+  pendingClanRequestIds: string[];
   customClans: ClanInfo[];
   friends: FriendRecord[];
   socialPosts: SocialPost[];
+  postedSocialPresetIds: string[];
+  blockedPlayerNames: string[];
+  reportedPostIds: string[];
   customCommanders: GeneralItem[];
   customCommanderNames: Record<string, string>;
   customFestivals: CustomFestivalItem[];

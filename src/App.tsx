@@ -32,6 +32,10 @@ import {
   RegionalMatchmakingOverlay,
 } from './components/MultiplayerOverlays';
 import {
+  InspectedPlayerSummary,
+  PlayerProfileModal,
+} from './components/PlayerProfileModal';
+import {
   localizePlaceLabel,
   localizeStateName,
   SUPPORTED_LANGUAGES,
@@ -54,13 +58,20 @@ import {
   BULLET_CATEGORIES,
   computeSymbolColorSignature,
   createInitialProfile,
+  ensureDistinctMatchVisuals,
   FESTIVE_EVENTS_META,
   generateRegionalOpponents,
   getBulletSymbolGlyph,
   getDistrictSymbolGlyph,
   PLAYER_COLOR_PALETTES,
 } from './data/indianProfiles';
-import { computeRankTier, DEFAULT_SOCIAL_POSTS, DEFAULT_STARTER_FRIENDS } from './data/socialMeta';
+import {
+  computePlayerLevel,
+  computeRankTier,
+  DEFAULT_SOCIAL_POSTS,
+  DEFAULT_STARTER_FRIENDS,
+  pruneExpiredChatMessages,
+} from './data/socialMeta';
 import { BattleSimulationState, createBattleState } from './engine/gameEngine';
 import { indianAudio } from './engine/indianAudio';
 import { MatchStartedEvent, multiplayerClient } from './services/multiplayerClient';
@@ -125,12 +136,32 @@ function loadSavedProfile(): { profile: PlayerProfile; isFirstTime: boolean } {
         customClans: Array.isArray(parsed.customClans) ? parsed.customClans : [],
         friends:
           Array.isArray(parsed.friends) && parsed.friends.length > 0
-            ? parsed.friends
+            ? parsed.friends.map((f) => ({
+                ...f,
+                messages: pruneExpiredChatMessages(Array.isArray(f.messages) ? f.messages : []),
+              }))
             : DEFAULT_STARTER_FRIENDS,
         socialPosts:
           Array.isArray(parsed.socialPosts) && parsed.socialPosts.length > 0
             ? parsed.socialPosts
             : DEFAULT_SOCIAL_POSTS,
+        xp: typeof parsed.xp === 'number' ? parsed.xp : base.xp,
+        playerLevel: computePlayerLevel(typeof parsed.xp === 'number' ? parsed.xp : base.xp).level,
+        silverTickets:
+          typeof parsed.silverTickets === 'number' ? parsed.silverTickets : base.silverTickets,
+        goldTickets: typeof parsed.goldTickets === 'number' ? parsed.goldTickets : base.goldTickets,
+        royalTickets:
+          typeof parsed.royalTickets === 'number' ? parsed.royalTickets : base.royalTickets,
+        pendingClanRequestIds: Array.isArray(parsed.pendingClanRequestIds)
+          ? parsed.pendingClanRequestIds
+          : [],
+        postedSocialPresetIds: Array.isArray(parsed.postedSocialPresetIds)
+          ? parsed.postedSocialPresetIds
+          : [],
+        blockedPlayerNames: Array.isArray(parsed.blockedPlayerNames)
+          ? parsed.blockedPlayerNames
+          : [],
+        reportedPostIds: Array.isArray(parsed.reportedPostIds) ? parsed.reportedPostIds : [],
         customCommanders: Array.isArray(parsed.customCommanders) ? parsed.customCommanders : [],
         customCommanderNames:
           parsed.customCommanderNames && typeof parsed.customCommanderNames === 'object'
@@ -227,6 +258,8 @@ export default function App() {
   const [activeModal, setActiveModal] = useState<MetaModalTab>(null);
   const [communityTab, setCommunityTab] = useState<CommunityModalTab>(null);
   const [friendLobbyOpen, setFriendLobbyOpen] = useState(false);
+  const [inspectedPlayer, setInspectedPlayer] = useState<InspectedPlayerSummary | null>(null);
+  const [preferredChatFriendId, setPreferredChatFriendId] = useState<string | null>(null);
 
   // Pre-match boosters
   const [boosters, setBoosters] = useState<ActiveBoosterSelection>({
@@ -407,7 +440,11 @@ export default function App() {
         'ARENA_4P'
       );
 
-      const allParticipants = [...humanParticipants, ...backfill];
+      const rawParticipants = [...humanParticipants, ...backfill];
+      const selfParticipant =
+        rawParticipants.find((p) => p.factionId === localFactionId) ??
+        buildSelfParticipant(profile, localFactionId);
+      const allParticipants = ensureDistinctMatchVisuals(selfParticipant, rawParticipants);
       setMatchingParticipants(allParticipants);
       setMatchReady(true);
 
@@ -878,6 +915,16 @@ export default function App() {
           }
         }
 
+        const gainedNewState =
+          res.won &&
+          map.mode === 'STATE_BATTLE' &&
+          map.stateName &&
+          !prev.conqueredStates.includes(map.stateName);
+
+        const xpEarned = (res.won ? 95 : 30) + (gainedNewState ? 45 : 0);
+        const nextXp = (prev.xp ?? 0) + xpEarned;
+        const nextLevelInfo = computePlayerLevel(nextXp);
+
         const nextSeasonPts = (prev.seasonPoints ?? 0) + seasonEarned;
         const nextTier = computeRankTier(
           nextSeasonPts,
@@ -908,6 +955,10 @@ export default function App() {
 
         return {
           ...prev,
+          xp: nextXp,
+          playerLevel: nextLevelInfo.level,
+          silverTickets: (prev.silverTickets ?? 0) + (res.won ? 1 : 0),
+          goldTickets: (prev.goldTickets ?? 0) + (gainedNewState ? 1 : 0),
           levelUnlocked: nextLevelUnlocked,
           conqueredStates: nextConquered,
           contestedStates: nextContested,
@@ -992,6 +1043,7 @@ export default function App() {
     profile.conqueredStates.length,
     profile.contestedStates.length
   );
+  const currentLevelInfo = computePlayerLevel(profile.xp ?? 0);
   const durationLabel = t(
     lang,
     matchDurationMode === 'BLITZ_5M'
@@ -1002,6 +1054,36 @@ export default function App() {
           ? 'matchSeasonIndia'
           : 'matchQuickState'
   );
+
+  // Reusable handlers for PlayerProfileModal actions
+  const ensureFriendFromInspected = (pl: InspectedPlayerSummary, prev: PlayerProfile): { nextFriends: FriendRecord[]; friendId: string } => {
+    const existing = prev.friends ?? [];
+    const found = existing.find((f) => f.displayName.toLowerCase() === pl.displayName.toLowerCase());
+    if (found) return { nextFriends: existing, friendId: found.id };
+    const st = getStateRecord(pl.stateName || prev.stateName);
+    const nf: FriendRecord = {
+      id: `fr_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+      displayName: pl.displayName,
+      stateName: st.stateName,
+      districtName: pl.districtName || st.capital,
+      regionId: st.regionId,
+      districtSymbol: pl.districtSymbol ?? 'STAR',
+      colorKey: pl.colorKey ?? 'PEACOCK_BLUE',
+      bulletSymbol: 'MISSILE_ROCKET',
+      mmr: pl.mmr ?? 1080,
+      stars: pl.stars ?? 34,
+      unreadCount: 0,
+      messages: [
+        {
+          id: `m_prof_${Date.now()}`,
+          sender: 'FRIEND',
+          text: `Namaste from ${pl.districtName || st.capital}, ${st.stateName}!`,
+          timestamp: Date.now(),
+        },
+      ],
+    };
+    return { nextFriends: [nf, ...existing], friendId: nf.id };
+  };
 
   // =========================================================================
   // 1. FIRST-TIME ONBOARDING (State > District / Random + Symbols & Units)
@@ -1148,6 +1230,19 @@ export default function App() {
             result={battleResult}
             participants={battleState.participants}
             friendNames={(profile.friends ?? []).map((f) => f.displayName)}
+            onInspectParticipant={(rv) =>
+              setInspectedPlayer({
+                id: rv.id,
+                displayName: rv.displayName,
+                stateName: rv.stateName,
+                districtName: rv.districtName,
+                districtSymbol: rv.districtSymbol,
+                colorKey: rv.colorKey,
+                colorHex: rv.avatarBg,
+                mmr: rv.mmr,
+                stars: rv.stars,
+              })
+            }
             onAddFriend={(rv) => {
               setProfile((prev) => {
                 const existing = prev.friends ?? [];
@@ -1182,20 +1277,26 @@ export default function App() {
                 id: `post_win_${Date.now().toString(36)}`,
                 authorName: profile.displayName || 'Commander',
                 authorPlace: localizePlaceLabel(profile.districtName, profile.stateName, lang),
+                stateName: profile.stateName,
+                districtName: profile.districtName,
                 authorSymbolGlyph: districtGlyph,
                 authorColorHex: PLAYER_COLOR_PALETTES[profile.playerColorKey].baseHex,
-                badgeLabel: currentRankTier.label,
+                badgeLabel: `${currentRankTier.label} · Lv.${currentLevelInfo.level}`,
                 content: battleResult.won
                   ? `Won in ${battleState.map.fallbackName} (${battleResult.captured} districts captured in ${battleResult.durationSec}s)!`
                   : `Fought hard in ${battleState.map.fallbackName} (${battleResult.captured} districts captured)! Ready for rematch!`,
                 likes: 1,
                 likedBySelf: true,
+                likedByNames: [profile.displayName || 'You'],
+                reactions: { fire: 0, clap: 0 },
+                reshares: 0,
+                comments: [],
                 giftReceivedCount: 0,
                 createdAt: Date.now(),
               };
               setProfile((prev) => ({
                 ...prev,
-                socialPosts: [post, ...(prev.socialPosts ?? [])].slice(0, 30),
+                socialPosts: [post, ...(prev.socialPosts ?? [])].slice(0, 40),
               }));
             }}
             bonusClaimed={bonusClaimed}
@@ -1226,6 +1327,60 @@ export default function App() {
             }}
           />
         )}
+
+        <PlayerProfileModal
+          player={inspectedPlayer}
+          profile={profile}
+          onClose={() => setInspectedPlayer(null)}
+          onAddFriend={(pl) => {
+            setProfile((prev) => ({
+              ...prev,
+              friends: ensureFriendFromInspected(pl, prev).nextFriends,
+            }));
+          }}
+          onOpenChat={(pl) => {
+            let targetFid = '';
+            setProfile((prev) => {
+              const res = ensureFriendFromInspected(pl, prev);
+              targetFid = res.friendId;
+              return { ...prev, friends: res.nextFriends };
+            });
+            setPreferredChatFriendId(targetFid);
+            setView('HUB');
+            setCommunityTab('FRIENDS');
+          }}
+          onSendGift={(pl, kind) => {
+            const cost = kind === 'GOLD' ? 50 : kind === 'SILVER' ? 100 : 5;
+            setProfile((prev) => ({
+              ...prev,
+              coins: kind === 'GOLD' ? Math.max(0, prev.coins - cost) : prev.coins,
+              silverCoins:
+                kind === 'SILVER'
+                  ? Math.max(0, (prev.silverCoins ?? 0) - cost)
+                  : prev.silverCoins,
+              upgradeTokens:
+                kind === 'TECH'
+                  ? Math.max(0, (prev.upgradeTokens ?? 0) - cost)
+                  : prev.upgradeTokens,
+              gems: kind === 'GEMS' ? Math.max(0, prev.gems - cost) : prev.gems,
+            }));
+          }}
+          onInviteMatch={(pl, fmt) => {
+            const st = getStateRecord(pl.stateName || profile.stateName);
+            const friendRec = ensureFriendFromInspected(pl, profile).nextFriends[0];
+            handleLaunchFriendRematch(friendRec, st.stateName, fmt);
+          }}
+          onToggleBlock={(name) => {
+            setProfile((prev) => {
+              const cur = prev.blockedPlayerNames ?? [];
+              const has = cur.includes(name);
+              return {
+                ...prev,
+                blockedPlayerNames: has ? cur.filter((x) => x !== name) : [...cur, name],
+              };
+            });
+          }}
+        />
       </div>
     );
   }
@@ -1388,11 +1543,30 @@ export default function App() {
 
         {/* Right Command Column */}
         <aside className="lg:col-span-5 xl:col-span-4 flex flex-col gap-4">
-          {/* Player Identity & District / Bullet Summary */}
+          {/* Player Identity, Level & District / Bullet Summary (Clickable -> Profile Page) */}
           <div className="bg-white rounded-2xl border border-slate-200 p-4 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() =>
+                setInspectedPlayer({
+                  id: 'self_profile',
+                  displayName: profile.displayName || 'Player',
+                  stateName: profile.stateName,
+                  districtName: profile.districtName,
+                  symbolGlyph: districtGlyph,
+                  colorKey: profile.playerColorKey,
+                  colorHex: PLAYER_COLOR_PALETTES[profile.playerColorKey].baseHex,
+                  level: currentLevelInfo.level,
+                  mmr: profile.mmr,
+                  stars: profile.stars,
+                  conqueredCount: profile.conqueredStates.length,
+                  isSelf: true,
+                })
+              }
+              className="flex items-center gap-3 min-w-0 text-left cursor-pointer group"
+            >
               <div
-                className="w-12 h-12 rounded-xl flex items-center justify-center text-white text-2xl font-bold shrink-0 border-2 border-white shadow-xs"
+                className="w-12 h-12 rounded-xl flex items-center justify-center text-white text-2xl font-bold shrink-0 border-2 border-white shadow-xs group-hover:scale-105 transition"
                 style={{
                   backgroundColor: PLAYER_COLOR_PALETTES[profile.playerColorKey].baseHex,
                 }}
@@ -1400,18 +1574,23 @@ export default function App() {
                 {districtGlyph}
               </div>
               <div className="min-w-0">
-                <div className="text-base font-extrabold text-slate-900 truncate">
-                  {profile.displayName}
+                <div className="flex items-center gap-1.5">
+                  <span className="text-base font-extrabold text-slate-900 group-hover:text-blue-700 truncate">
+                    {profile.displayName}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-800 text-[10px] font-extrabold shrink-0">
+                    Lv.{currentLevelInfo.level}
+                  </span>
                 </div>
                 <div className="text-xs text-slate-600 flex items-center gap-1.5 mt-0.5 truncate">
                   <MapPin className="w-3.5 h-3.5 text-orange-500 shrink-0" />
                   <span className="truncate font-medium">{localizedOrigin}</span>
                 </div>
                 <div className="text-[11px] text-slate-500 mt-0.5 tabular-nums">
-                  {bulletGlyph} {bulletCatLabel} · {profile.mmr} MMR
+                  {bulletGlyph} {bulletCatLabel} · {profile.mmr} MMR · {currentLevelInfo.currentXp} XP
                 </div>
               </div>
-            </div>
+            </button>
             <button
               onClick={() => setActiveModal('SETTINGS')}
               className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
@@ -1761,11 +1940,99 @@ export default function App() {
       <CommunityPanels
         activeTab={communityTab}
         profile={profile}
+        preferredFriendId={preferredChatFriendId}
         onSelectTab={setCommunityTab}
         onClose={() => setCommunityTab(null)}
         onUpdateProfile={(updater) => setProfile(updater)}
         onLaunchClanWar={handleLaunchClanWar}
         onLaunchFriendRematch={handleLaunchFriendRematch}
+        onInspectPlayer={(pl) => setInspectedPlayer(pl)}
+      />
+
+      <PlayerProfileModal
+        player={inspectedPlayer}
+        profile={profile}
+        onClose={() => setInspectedPlayer(null)}
+        onAddFriend={(pl) => {
+          setProfile((prev) => ({
+            ...prev,
+            friends: ensureFriendFromInspected(pl, prev).nextFriends,
+          }));
+        }}
+        onOpenChat={(pl) => {
+          let targetFid = '';
+          setProfile((prev) => {
+            const res = ensureFriendFromInspected(pl, prev);
+            targetFid = res.friendId;
+            return { ...prev, friends: res.nextFriends };
+          });
+          setPreferredChatFriendId(targetFid);
+          setCommunityTab('FRIENDS');
+        }}
+        onSendGift={(pl, kind) => {
+          const cost = kind === 'GOLD' ? 50 : kind === 'SILVER' ? 100 : 5;
+          setProfile((prev) => {
+            const ensured = ensureFriendFromInspected(pl, prev);
+            return {
+              ...prev,
+              coins: kind === 'GOLD' ? Math.max(0, prev.coins - cost) : prev.coins,
+              silverCoins:
+                kind === 'SILVER'
+                  ? Math.max(0, (prev.silverCoins ?? 0) - cost)
+                  : prev.silverCoins,
+              upgradeTokens:
+                kind === 'TECH'
+                  ? Math.max(0, (prev.upgradeTokens ?? 0) - cost)
+                  : prev.upgradeTokens,
+              gems: kind === 'GEMS' ? Math.max(0, prev.gems - cost) : prev.gems,
+              friends: ensured.nextFriends,
+            };
+          });
+        }}
+        onInviteMatch={(pl, fmt) => {
+          const st = getStateRecord(pl.stateName || profile.stateName);
+          const ensured = ensureFriendFromInspected(pl, profile);
+          const fr =
+            ensured.nextFriends.find((f) => f.id === ensured.friendId) ?? ensured.nextFriends[0];
+          handleLaunchFriendRematch(fr, st.stateName, fmt);
+        }}
+        onInviteClan={(pl) => {
+          if (!profile.clanId) return;
+          setProfile((prev) => {
+            const ensured = ensureFriendFromInspected(pl, prev);
+            return {
+              ...prev,
+              friends: ensured.nextFriends.map((f) =>
+                f.id === ensured.friendId
+                  ? {
+                      ...f,
+                      messages: pruneExpiredChatMessages([
+                        ...f.messages,
+                        {
+                          id: `inv_prof_${Date.now()}`,
+                          sender: 'SELF',
+                          text: 'Sent you a Clan Invite!',
+                          actionKind: 'CLAN_INVITE',
+                          actionPayload: { clanId: prev.clanId ?? undefined },
+                          timestamp: Date.now(),
+                        },
+                      ]),
+                    }
+                  : f
+              ),
+            };
+          });
+        }}
+        onToggleBlock={(name) => {
+          setProfile((prev) => {
+            const cur = prev.blockedPlayerNames ?? [];
+            const has = cur.includes(name);
+            return {
+              ...prev,
+              blockedPlayerNames: has ? cur.filter((x) => x !== name) : [...cur, name],
+            };
+          });
+        }}
       />
 
       {friendLobbyOpen && (

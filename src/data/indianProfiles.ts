@@ -668,13 +668,9 @@ export function generateRegionalOpponents(
     Object.keys(PLAYER_COLOR_PALETTES) as PlayerColorKey[]
   ).filter((k) => k !== playerProfile?.playerColorKey);
 
-  // In 2v2 Team mode, rival_1 is player's squadmate; in 4P Arena, ~30% chance a rival shares your Symbol+Color!
+  // In 2v2 Team mode, rival_1 is player's allied squadmate; in 1v1 and 4P Arena, all opponents are distinct!
   const autoAllyFaction: FactionId | null =
-    matchFormat === 'TEAM_2V2' && factionIds.includes('rival_1')
-      ? 'rival_1'
-      : matchFormat === 'ARENA_4P' && factionIds.length >= 3 && Math.random() < 0.32
-        ? factionIds[0]
-        : null;
+    matchFormat === 'TEAM_2V2' && factionIds.includes('rival_1') ? 'rival_1' : null;
 
   const generated = factionIds.map((factionId, idx) => {
     const pick = combined[idx % combined.length];
@@ -693,8 +689,7 @@ export function generateRegionalOpponents(
       ? playerProfile!.playerColorKey
       : isRivalSquadMate
         ? fallbackColorPool[0]
-        : pick.colorKey === playerProfile?.playerColorKey &&
-            pick.symbol !== playerProfile.districtSymbol
+        : pick.colorKey === playerProfile?.playerColorKey
           ? fallbackColorPool[idx % fallbackColorPool.length]
           : pick.colorKey;
 
@@ -702,7 +697,9 @@ export function generateRegionalOpponents(
       ? playerProfile!.districtSymbol
       : isRivalSquadMate
         ? 'SHIELD'
-        : pick.symbol;
+        : pick.symbol === playerProfile?.districtSymbol
+          ? 'TROPHY'
+          : pick.symbol;
 
     const chosenCustomEmoji = isForcedAlly ? playerProfile!.customDistrictEmoji : undefined;
 
@@ -716,11 +713,11 @@ export function generateRegionalOpponents(
     });
 
     const teamId =
-      playerSig && sig === playerSig
+      isForcedAlly && playerSig && sig === playerSig
         ? 'team_player'
         : isRivalSquadMate
           ? 'team_beta'
-          : `team_${sig}`;
+          : `team_${factionId}_${sig}`;
 
     return {
       id: `player_${factionId}_${Math.random().toString(36).slice(2, 7)}`,
@@ -746,21 +743,241 @@ export function generateRegionalOpponents(
     };
   });
 
-  // Ensure at least one opposing team exists if all opponents accidentally matched player
-  if (
-    playerSig &&
-    generated.length > 0 &&
-    generated.every((g) => g.teamId === 'team_player')
-  ) {
-    const last = generated[generated.length - 1];
-    const altCol = fallbackColorPool[0];
-    last.colorKey = altCol;
-    last.avatarBg = PLAYER_COLOR_PALETTES[altCol].baseHex;
-    last.bulletColorHex = PLAYER_COLOR_PALETTES[altCol].darkHex;
-    last.teamId = `team_${last.factionId}`;
+  // Guarantee zero visual/name collisions against player or other opponents
+  if (playerProfile) {
+    const pseudoSelf: MatchParticipant = {
+      id: 'local_self',
+      factionId: 'player',
+      teamId: 'team_player',
+      displayName: excludeNames[0] ?? 'Player',
+      stateName: '',
+      regionId: playerRegion,
+      avatarInitials: 'IN',
+      avatarBg: PLAYER_COLOR_PALETTES[playerProfile.playerColorKey].baseHex,
+      colorKey: playerProfile.playerColorKey,
+      districtSymbol: playerProfile.districtSymbol,
+      customDistrictEmoji: playerProfile.customDistrictEmoji,
+      bulletSymbol: 'MISSILE_ROCKET',
+      bulletColorHex: PLAYER_COLOR_PALETTES[playerProfile.playerColorKey].darkHex,
+      mmr: playerMmr,
+      stars: 0,
+      equippedAbility: 'AIRDROP',
+      _isAutonomous: false,
+    };
+    return ensureDistinctMatchVisuals(pseudoSelf, generated);
   }
 
   return generated;
+}
+
+/**
+ * Ensures NO opposing participant (offline OR online) shares the local player's
+ * or another opponent's display color, district symbol, or display name.
+ * Preserves intentional 2v2 / Clan War allies (teamId === 'team_player').
+ */
+export function ensureDistinctMatchVisuals(
+  localSelf: MatchParticipant,
+  allParticipants: MatchParticipant[]
+): MatchParticipant[] {
+  const allColorKeys = Object.keys(PLAYER_COLOR_PALETTES) as PlayerColorKey[];
+  const allSymbolIds: DistrictSymbolId[] = DISTRICT_SYMBOLS.map((s) => s.id);
+
+  const usedOpponentColors = new Set<PlayerColorKey>([localSelf.colorKey]);
+  const usedOpponentSymbols = new Set<DistrictSymbolId>([localSelf.districtSymbol]);
+  const usedNames = new Set<string>([localSelf.displayName.trim().toLowerCase()]);
+  const localEmoji = (localSelf.customDistrictEmoji ?? '').trim();
+
+  return allParticipants.map((p) => {
+    if (p.id === localSelf.id || p.factionId === localSelf.factionId) {
+      return p;
+    }
+
+    const isAllied = p.teamId === localSelf.teamId;
+
+    // 1. Unique Name (never duplicate player name or another participant name)
+    let nextName = p.displayName.trim() || 'Commander';
+    if (usedNames.has(nextName.toLowerCase())) {
+      const placeTag = p.districtName ?? p.stateName;
+      const candidate = `${nextName} (${placeTag})`;
+      nextName = usedNames.has(candidate.toLowerCase())
+        ? `${nextName} · ${p.stateName.slice(0, 3).toUpperCase()}`
+        : candidate;
+    }
+    usedNames.add(nextName.toLowerCase());
+
+    if (isAllied) {
+      return {
+        ...p,
+        displayName: nextName,
+        avatarInitials: computeAvatarInitials(nextName),
+      };
+    }
+
+    // 2. Opponents MUST have a distinct color from player & other opponents
+    let nextColorKey = p.colorKey;
+    if (usedOpponentColors.has(nextColorKey)) {
+      const freeColor = allColorKeys.find((ck) => !usedOpponentColors.has(ck));
+      if (freeColor) nextColorKey = freeColor;
+    }
+    usedOpponentColors.add(nextColorKey);
+    const pal = PLAYER_COLOR_PALETTES[nextColorKey] ?? PLAYER_COLOR_PALETTES.CRIMSON_RED;
+
+    // 3. Opponents MUST have a distinct symbol (and never match player's custom emoji)
+    let nextSymbol = p.districtSymbol;
+    let nextCustomEmoji = p.customDistrictEmoji;
+    if (localEmoji && nextCustomEmoji && nextCustomEmoji.trim() === localEmoji) {
+      nextCustomEmoji = undefined;
+    }
+    if (usedOpponentSymbols.has(nextSymbol)) {
+      const freeSym = allSymbolIds.find((sym) => !usedOpponentSymbols.has(sym));
+      if (freeSym) {
+        nextSymbol = freeSym;
+        nextCustomEmoji = undefined;
+      }
+    }
+    usedOpponentSymbols.add(nextSymbol);
+
+    return {
+      ...p,
+      displayName: nextName,
+      avatarInitials: computeAvatarInitials(nextName),
+      colorKey: nextColorKey,
+      avatarBg: pal.baseHex,
+      bulletColorHex:
+        p.bulletColorHex === localSelf.bulletColorHex ? pal.darkHex : p.bulletColorHex,
+      districtSymbol: nextSymbol,
+      customDistrictEmoji: nextCustomEmoji,
+    };
+  });
+}
+
+export interface DiscoverablePlayer {
+  id: string;
+  displayName: string;
+  stateName: string;
+  districtName: string;
+  regionId: IndianRegionId;
+  districtSymbol: DistrictSymbolId;
+  colorKey: PlayerColorKey;
+  bulletSymbol: BulletSymbolId;
+  mmr: number;
+  stars: number;
+  level: number;
+  conqueredCount: number;
+}
+
+const REGIONAL_SURNAME_BANK: Record<IndianRegionId, string[]> = {
+  SOUTH: ['Nair', 'Menon', 'Hudawi', 'Thangal', 'Reddy', 'Krishnan', 'Thomas', 'Rao'],
+  NORTH: ['Sharma', 'Verma', 'Gill', 'Kaur', 'Mishra', 'Dar', 'Siddiqui', 'Rathore'],
+  WEST: ['Patel', 'Desai', 'Shah', 'Kulkarni', 'Mehta', 'Jadeja', 'Mistry', 'Joshi'],
+  EAST: ['Chatterjee', 'Sen', 'Patnaik', 'Singh', 'Das', 'Kumar', 'Bose', 'Mohanty'],
+  CENTRAL: ['Tiwari', 'Dubey', 'Chouhan', 'Patel', 'Thakur', 'Baghel'],
+  NORTHEAST: ['Gogoi', 'Sangma', 'Dorjee', 'Devi', 'Jamir', 'Lalthanga', 'Boro'],
+};
+
+const REGIONAL_FIRST_BANK = [
+  'Arjun', 'Fathima', 'Vikram', 'Ananya', 'Rashid', 'Kiran', 'Sneha', 'Imran',
+  'Deepak', 'Meera', 'Harpreet', 'Lakshmi', 'Nikhil', 'Ayesha', 'Rohan', 'Priya',
+];
+
+export function discoverPlayersByRegion(
+  stateFilter: string,
+  searchQuery: string,
+  blockedNames: string[] = []
+): DiscoverablePlayer[] {
+  const blockedSet = new Set(blockedNames.map((b) => b.toLowerCase()));
+  const q = searchQuery.trim().toLowerCase();
+
+  const poolResults: DiscoverablePlayer[] = AUTHENTIC_PLAYER_POOL.filter((seed) => {
+    if (blockedSet.has(seed.name.toLowerCase())) return false;
+    const st = getStateRecord(seed.state);
+    if (stateFilter !== 'ALL' && st.stateName !== stateFilter) return false;
+    if (!q) return true;
+    return (
+      seed.name.toLowerCase().includes(q) ||
+      st.stateName.toLowerCase().includes(q) ||
+      (seed.district ?? '').toLowerCase().includes(q)
+    );
+  }).map((seed, idx) => {
+    const st = getStateRecord(seed.state);
+    const dist = seed.district ?? st.capital;
+    return {
+      id: `dir_${st.stateName.replace(/\s+/g, '_').toLowerCase()}_${idx}_${seed.name.slice(0, 4)}`,
+      displayName: seed.name,
+      stateName: st.stateName,
+      districtName: dist,
+      regionId: st.regionId,
+      districtSymbol: seed.symbol,
+      colorKey: seed.colorKey,
+      bulletSymbol: seed.bullet,
+      mmr: 1020 + ((idx * 37) % 340),
+      stars: 28 + ((idx * 9) % 45),
+      level: 2 + (idx % 6),
+      conqueredCount: 2 + (idx % 12),
+    };
+  });
+
+  // Guarantee rich district players exist for every selected Indian state (or search match)
+  const statesToFill =
+    stateFilter === 'ALL'
+      ? ALL_INDIAN_STATES_AND_UTS.filter((s) =>
+          q
+            ? s.stateName.toLowerCase().includes(q) ||
+              s.districts.some((d) => d.toLowerCase().includes(q))
+            : false
+        ).slice(0, 4)
+      : [getStateRecord(stateFilter)];
+
+  const colorKeys = Object.keys(PLAYER_COLOR_PALETTES) as PlayerColorKey[];
+  const symIds: DistrictSymbolId[] = [
+    'STAR', 'CRESCENT', 'OM', 'CROSS', 'LOTUS', 'HOUSE', 'FORT_CASTLE', 'SUNFLOWER', 'KHANDA',
+  ];
+
+  const existingNames = new Set(poolResults.map((r) => r.displayName.toLowerCase()));
+
+  for (const st of statesToFill) {
+    const surnames = REGIONAL_SURNAME_BANK[st.regionId] ?? REGIONAL_SURNAME_BANK.NORTH;
+    const seedNum = st.stateName.split('').reduce((a, c) => a + c.charCodeAt(0), 0);
+    const matchingDistricts = q
+      ? st.districts.filter((d) => d.toLowerCase().includes(q))
+      : st.districts;
+    const distList = matchingDistricts.length > 0 ? matchingDistricts : st.districts;
+
+    for (let i = 0; i < Math.min(6, distList.length); i++) {
+      const distName = distList[i];
+      const fn = REGIONAL_FIRST_BANK[(seedNum + i * 3) % REGIONAL_FIRST_BANK.length];
+      const ln = surnames[(seedNum + i * 5) % surnames.length];
+      const displayName = `${fn} ${ln}`;
+      if (blockedSet.has(displayName.toLowerCase()) || existingNames.has(displayName.toLowerCase())) {
+        continue;
+      }
+      if (
+        q &&
+        !displayName.toLowerCase().includes(q) &&
+        !distName.toLowerCase().includes(q) &&
+        !st.stateName.toLowerCase().includes(q)
+      ) {
+        continue;
+      }
+      existingNames.add(displayName.toLowerCase());
+      poolResults.push({
+        id: `dir_gen_${st.stateName.replace(/\s+/g, '_').toLowerCase()}_${i}`,
+        displayName,
+        stateName: st.stateName,
+        districtName: distName,
+        regionId: st.regionId,
+        districtSymbol: symIds[(seedNum + i) % symIds.length],
+        colorKey: colorKeys[(seedNum + i * 2) % colorKeys.length],
+        bulletSymbol: 'MISSILE_ROCKET',
+        mmr: 980 + ((seedNum + i * 41) % 360),
+        stars: 22 + ((seedNum + i * 7) % 40),
+        level: 2 + ((seedNum + i) % 5),
+        conqueredCount: 2 + ((seedNum + i) % 10),
+      });
+    }
+  }
+
+  return poolResults.slice(0, 24);
 }
 
 export function createInitialProfile(): PlayerProfile {
@@ -781,6 +998,8 @@ export function createInitialProfile(): PlayerProfile {
     conqueredStates: [],
     contestedStates: [],
     totalIndiaWins: 0,
+    xp: 0,
+    playerLevel: 1,
     seasonId: 1,
     seasonPoints: 0,
     rankTier: 'BRONZE_1',
@@ -793,11 +1012,18 @@ export function createInitialProfile(): PlayerProfile {
     upgradeTokens: 25,
     ownedCosmeticIds: [],
     extraWheelTickets: 1,
+    silverTickets: 1,
+    goldTickets: 0,
+    royalTickets: 0,
     lastWheelSpinDate: '',
     clanId: null,
+    pendingClanRequestIds: [],
     customClans: [],
     friends: DEFAULT_STARTER_FRIENDS,
     socialPosts: DEFAULT_SOCIAL_POSTS,
+    postedSocialPresetIds: [],
+    blockedPlayerNames: [],
+    reportedPostIds: [],
     customCommanders: [],
     customCommanderNames: {},
     customFestivals: [],
