@@ -2,14 +2,60 @@ import {
   ChatMessageItem,
   ClanInfo,
   FriendRecord,
+  NotificationItem,
   PlayerProfile,
   RankTierId,
   SocialPost,
 } from '../types/game';
 
 export const CHAT_EXPIRY_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+export const MIN_REPLY_DELAY_MS = 20 * 1000; // Minimum 20 seconds
+export const MAX_REPLY_DELAY_MS = 5 * 60 * 60 * 1000; // Maximum 5 hours
 export const MIN_LEVEL_FOR_CLAN = 3;
 export const MIN_STATES_FOR_CLAN = 2;
+
+/**
+ * Generates a realistic non-instant human response delay strictly within [20 seconds, 5 hours].
+ */
+export function generateHumanLikeDelayMs(): number {
+  const roll = Math.random();
+  let delayMs: number;
+  if (roll < 0.55) {
+    // 20 seconds to 3 minutes
+    delayMs = MIN_REPLY_DELAY_MS + Math.random() * (3 * 60 * 1000 - MIN_REPLY_DELAY_MS);
+  } else if (roll < 0.85) {
+    // 3 minutes to 45 minutes
+    delayMs = 3 * 60 * 1000 + Math.random() * (45 * 60 * 1000 - 3 * 60 * 1000);
+  } else {
+    // 45 minutes to 5 hours
+    delayMs = 45 * 60 * 1000 + Math.random() * (MAX_REPLY_DELAY_MS - 45 * 60 * 1000);
+  }
+  return Math.round(Math.max(MIN_REPLY_DELAY_MS, Math.min(MAX_REPLY_DELAY_MS, delayMs)));
+}
+
+export const DEFAULT_INITIAL_NOTIFICATIONS: NotificationItem[] = [
+  {
+    id: 'notif_init_chat_1',
+    kind: 'CHAT',
+    title: 'New message from സഈദ് തൃശ്ശൂർ',
+    body: 'Hi! Ready for a quick district battle in Kerala whenever you are!',
+    timestamp: Date.now() - 1000 * 60 * 18,
+    read: false,
+    friendId: 'friend_saeed_tsr',
+    symbolGlyph: '☪️',
+    colorHex: '#16A34A',
+  },
+  {
+    id: 'notif_init_gift_1',
+    kind: 'GIFT',
+    title: 'Welcome Starter Treasury',
+    body: 'Claimed 360 Gold, 450 Silver, 25 Tech & 1 Silver Wheel Ticket!',
+    timestamp: Date.now() - 1000 * 60 * 45,
+    read: true,
+    symbolGlyph: '🎁',
+    colorHex: '#D97706',
+  },
+];
 
 export const XP_LEVEL_THRESHOLDS = [
   0, // Lv 1

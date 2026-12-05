@@ -490,6 +490,41 @@ export interface CustomFestivalItem {
   accentHex: string;
 }
 
+export type NotificationKind = 'GIFT' | 'CHAT' | 'CLAN' | 'SYSTEM';
+
+export interface NotificationItem {
+  id: string;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  timestamp: number;
+  read: boolean;
+  friendId?: string;
+  clanId?: string;
+  symbolGlyph?: string;
+  colorHex?: string;
+}
+
+export type ScheduledEventKind =
+  | 'CHAT_REPLY'
+  | 'GIFT_RETURN'
+  | 'RESOURCE_GRANT'
+  | 'CLAN_APPROVAL';
+
+export interface ScheduledIncomingEvent {
+  id: string;
+  kind: ScheduledEventKind;
+  deliverAt: number;
+  friendId?: string;
+  friendName?: string;
+  clanId?: string;
+  clanName?: string;
+  text: string;
+  giftNote?: string;
+  rewardCurrency?: 'GOLD' | 'SILVER' | 'TECH' | 'GEMS';
+  rewardAmount?: number;
+}
+
 export interface PlayerProfile {
   displayName: string;
   stateName: string;
@@ -533,6 +568,9 @@ export interface PlayerProfile {
   postedSocialPresetIds: string[];
   blockedPlayerNames: string[];
   reportedPostIds: string[];
+  notifications: NotificationItem[];
+  scheduledEvents: ScheduledIncomingEvent[];
+  darkMode: boolean;
   customCommanders: GeneralItem[];
   customCommanderNames: Record<string, string>;
   customFestivals: CustomFestivalItem[];

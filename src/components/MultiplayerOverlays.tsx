@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeft,
   Check,
   Clock,
   Coins,
@@ -83,10 +84,21 @@ export const RegionalMatchmakingOverlay: React.FC<MatchmakingOverlayProps> = ({
     <div className="fixed inset-0 z-50 bg-[#EEF1F5] flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-2xl bg-white rounded-2xl border border-slate-200 shadow-lg p-6 sm:p-8 space-y-5 max-h-[94vh] overflow-y-auto">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="space-y-1">
-            <h2 className="text-2xl font-extrabold text-slate-900 font-display">
-              {t(lang, 'findingOpponents')}
-            </h2>
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onCancel}
+                disabled={readyToLaunch}
+                className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 disabled:opacity-40 cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>{t(lang, 'back')}</span>
+              </button>
+              <h2 className="text-2xl font-extrabold text-slate-900 font-display">
+                {t(lang, 'findingOpponents')}
+              </h2>
+            </div>
             <p className="text-sm text-slate-500 flex items-center gap-1.5">
               <MapPin className="w-4 h-4 text-orange-500 shrink-0" />
               <span>
@@ -317,16 +329,25 @@ export const FriendLobbyOverlay: React.FC<FriendLobbyModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white w-full max-w-lg rounded-2xl border border-slate-200 shadow-xl overflow-hidden">
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Users className="w-5 h-5 text-blue-600" />
-            <h2 className="text-lg font-bold text-slate-900 font-display">
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{t(lang, 'back')}</span>
+            </button>
+            <Users className="w-5 h-5 text-blue-600 shrink-0" />
+            <h2 className="text-lg font-bold text-slate-900 font-display truncate">
               {t(lang, 'playWithFriends')}
             </h2>
           </div>
           <button
             onClick={onClose}
-            className="w-9 h-9 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
+            aria-label={t(lang, 'close')}
+            className="w-9 h-9 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -524,6 +545,16 @@ export const BattleResultModal: React.FC<BattleResultModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white w-full max-w-md max-h-[92vh] overflow-y-auto rounded-2xl border border-slate-200 shadow-2xl p-6 sm:p-7 text-center space-y-4">
+        <div className="flex items-center justify-start">
+          <button
+            type="button"
+            onClick={onBackToMap}
+            className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>{t(lang, 'back')}</span>
+          </button>
+        </div>
         <div
           className={`w-14 h-14 mx-auto rounded-2xl flex items-center justify-center ${
             result.won ? 'bg-amber-100 text-amber-600' : 'bg-slate-100 text-slate-500'

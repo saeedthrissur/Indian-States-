@@ -170,6 +170,14 @@ const EN: TranslationDict = {
   chatDisappearingNotice: 'Messages auto-disappear after 30 days',
   socialPresetOnceHint: 'Tap a suggested update below to post once on the Social Wall',
   viewProfile: 'View Profile',
+  back: 'Back',
+  darkMode: 'Dark Mode',
+  notifications: 'Notifications',
+  markAllRead: 'Mark all read',
+  clearAll: 'Clear',
+  noNotifications: 'No notifications yet — gifts, messages and clan updates will appear here.',
+  resetGame: 'Reset Game Progress',
+  deleteProfile: 'Delete Profile',
 };
 
 const HI: TranslationDict = {

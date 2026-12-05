@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   Check,
   Coins,
   Cpu,
@@ -8,11 +9,15 @@ import {
   Flame,
   Gift,
   Globe,
+  Moon,
   Music,
   Plane,
   Plus,
+  RotateCcw,
   Shield,
   Sparkles,
+  Sun,
+  Trash2,
   Volume2,
   WifiOff,
   X,
@@ -47,6 +52,8 @@ interface MetaPanelsProps {
   onClose: () => void;
   onUpdateProfile: (updater: (prev: PlayerProfile) => PlayerProfile) => void;
   onPlayFestiveArena: () => void;
+  onResetGame?: () => void;
+  onDeleteProfile?: () => void;
 }
 
 function getFestivalMusicTheme(id: FestiveEventId): MusicTheme {
@@ -96,6 +103,8 @@ export const MetaPanels: React.FC<MetaPanelsProps> = ({
   onClose,
   onUpdateProfile,
   onPlayFestiveArena,
+  onResetGame,
+  onDeleteProfile,
 }) => {
   const [editingCmdId, setEditingCmdId] = useState<string | null>(null);
   const [editingCmdName, setEditingCmdName] = useState('');
@@ -109,6 +118,7 @@ export const MetaPanels: React.FC<MetaPanelsProps> = ({
   const [newFestName, setNewFestName] = useState('');
   const [newFestDesc, setNewFestDesc] = useState('');
   const [newFestGlyph, setNewFestGlyph] = useState('🎉');
+  const [confirmDanger, setConfirmDanger] = useState<null | 'RESET' | 'DELETE'>(null);
 
   if (!activeModal) return null;
   const lang = profile.language;
@@ -246,15 +256,28 @@ export const MetaPanels: React.FC<MetaPanelsProps> = ({
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
       <div className="bg-white w-full max-w-2xl max-h-[88vh] rounded-2xl shadow-xl border border-slate-200 flex flex-col overflow-hidden">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-4 shrink-0">
-          <h2 className="text-xl font-bold text-slate-900 font-display">
-            {activeModal === 'UPGRADES' && t(lang, 'upgrades')}
-            {activeModal === 'SQUAD' && t(lang, 'squad')}
-            {activeModal === 'FESTIVE' && t(lang, 'festiveEvents')}
-            {activeModal === 'QUESTS' && t(lang, 'quests')}
-            {activeModal === 'SETTINGS' && t(lang, 'settings')}
-          </h2>
-          <div className="flex items-center gap-3">
+        <div className="px-5 sm:px-6 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                setConfirmDanger(null);
+                onClose();
+              }}
+              className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{t(lang, 'back')}</span>
+            </button>
+            <h2 className="text-xl font-bold text-slate-900 font-display truncate">
+              {activeModal === 'UPGRADES' && t(lang, 'upgrades')}
+              {activeModal === 'SQUAD' && t(lang, 'squad')}
+              {activeModal === 'FESTIVE' && t(lang, 'festiveEvents')}
+              {activeModal === 'QUESTS' && t(lang, 'quests')}
+              {activeModal === 'SETTINGS' && t(lang, 'settings')}
+            </h2>
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
             <div className="flex items-center gap-2.5 text-xs sm:text-sm font-bold text-slate-800 tabular-nums">
               <span className="flex items-center gap-1 text-amber-700" title={t(lang, 'goldCoins')}>
                 <Coins className="w-4 h-4 text-amber-500" />
@@ -271,7 +294,10 @@ export const MetaPanels: React.FC<MetaPanelsProps> = ({
               </span>
             </div>
             <button
-              onClick={onClose}
+              onClick={() => {
+                setConfirmDanger(null);
+                onClose();
+              }}
               aria-label={t(lang, 'close')}
               className="w-9 h-9 rounded-lg hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
             >
@@ -1012,6 +1038,36 @@ export const MetaPanels: React.FC<MetaPanelsProps> = ({
                   </button>
                 </div>
 
+                {/* Dark Mode Toggle */}
+                <div className="flex items-center justify-between pt-2 border-t border-slate-200 gap-4">
+                  <div>
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-800">
+                      {profile.darkMode ? (
+                        <Moon className="w-4 h-4 text-indigo-500" />
+                      ) : (
+                        <Sun className="w-4 h-4 text-amber-500" />
+                      )}
+                      <span>{t(lang, 'darkMode')}</span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Switch between bright cartographic light and comfortable night slate theme.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateProfile((prev) => ({ ...prev, darkMode: !prev.darkMode }))
+                    }
+                    className={`px-3.5 py-1.5 rounded-lg text-xs font-bold transition shrink-0 cursor-pointer ${
+                      profile.darkMode
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {profile.darkMode ? 'Dark On' : 'Light'}
+                  </button>
+                </div>
+
                 {/* Offline Mode */}
                 <div className="flex items-center justify-between pt-2 border-t border-slate-200 gap-4">
                   <div>
@@ -1034,6 +1090,99 @@ export const MetaPanels: React.FC<MetaPanelsProps> = ({
                     {profile.lowDataMode ? 'On' : 'Off'}
                   </button>
                 </div>
+
+                {/* Reset Game & Delete Profile */}
+                {(onResetGame || onDeleteProfile) && (
+                  <div className="pt-3 border-t border-slate-200 space-y-2.5">
+                    <div className="text-xs font-extrabold text-red-700 uppercase tracking-wider">
+                      Data &amp; Profile Management
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {onResetGame && (
+                        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+                          <div className="text-xs font-bold text-amber-950 flex items-center gap-1.5">
+                            <RotateCcw className="w-3.5 h-3.5 text-amber-700" />
+                            <span>{t(lang, 'resetGame')}</span>
+                          </div>
+                          <p className="text-[11px] text-amber-800 leading-snug">
+                            Resets conquered states, coins, upgrades, level &amp; quests while keeping your player identity.
+                          </p>
+                          {confirmDanger === 'RESET' ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmDanger(null);
+                                  onResetGame();
+                                }}
+                                className="flex-1 py-1.5 px-2.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold cursor-pointer"
+                              >
+                                Confirm Reset
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDanger(null)}
+                                className="py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+                              >
+                                {t(lang, 'cancel')}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDanger('RESET')}
+                              className="w-full py-1.5 px-3 rounded-lg bg-white border border-amber-300 text-amber-900 hover:bg-amber-100 text-xs font-bold cursor-pointer"
+                            >
+                              {t(lang, 'resetGame')}
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {onDeleteProfile && (
+                        <div className="p-3 rounded-xl bg-red-50 border border-red-200 space-y-2">
+                          <div className="text-xs font-bold text-red-950 flex items-center gap-1.5">
+                            <Trash2 className="w-3.5 h-3.5 text-red-600" />
+                            <span>{t(lang, 'deleteProfile')}</span>
+                          </div>
+                          <p className="text-[11px] text-red-800 leading-snug">
+                            Permanently deletes your saved profile and returns to the setup screen.
+                          </p>
+                          {confirmDanger === 'DELETE' ? (
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmDanger(null);
+                                  onDeleteProfile();
+                                }}
+                                className="flex-1 py-1.5 px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+                              >
+                                Confirm Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDanger(null)}
+                                className="py-1.5 px-2.5 rounded-lg bg-white border border-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+                              >
+                                {t(lang, 'cancel')}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDanger('DELETE')}
+                              className="w-full py-1.5 px-3 rounded-lg bg-white border border-red-300 text-red-700 hover:bg-red-100 text-xs font-bold cursor-pointer"
+                            >
+                              {t(lang, 'deleteProfile')}
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           )}

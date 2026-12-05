@@ -1403,9 +1403,10 @@ export const BattleCanvas: React.FC<BattleCanvasProps> = ({
         <button
           onClick={onRequestExit}
           aria-label="Leave battle"
-          className="pointer-events-auto w-11 h-11 rounded-xl bg-white/95 border border-slate-200/80 shadow-sm flex items-center justify-center text-slate-700 hover:bg-white active:scale-95 transition cursor-pointer"
+          className="pointer-events-auto px-3 h-11 rounded-xl bg-white/95 border border-slate-200/80 shadow-sm flex items-center justify-center gap-1 text-slate-700 hover:bg-white active:scale-95 transition cursor-pointer shrink-0"
         >
-          <ChevronLeft className="w-6 h-6" />
+          <ChevronLeft className="w-5 h-5" />
+          <span className="text-xs font-extrabold">{t(profile.language, 'back')}</span>
         </button>
 
         {/* Territory Dominance Bar */}

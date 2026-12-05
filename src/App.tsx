@@ -1,18 +1,22 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
   ArrowUpCircle,
+  Bell,
   ClipboardList,
   Coins,
   Flame,
   Globe,
   MapPin,
   MessageSquare,
+  Moon,
   Settings,
   Shield,
   ShoppingBag,
   Sparkles,
   Star,
+  Sun,
   Swords,
   Trophy,
   Users,
@@ -31,6 +35,7 @@ import {
   FriendLobbyOverlay,
   RegionalMatchmakingOverlay,
 } from './components/MultiplayerOverlays';
+import { NotificationDrawer } from './components/NotificationDrawer';
 import {
   InspectedPlayerSummary,
   PlayerProfileModal,
@@ -68,8 +73,10 @@ import {
 import {
   computePlayerLevel,
   computeRankTier,
+  DEFAULT_INITIAL_NOTIFICATIONS,
   DEFAULT_SOCIAL_POSTS,
   DEFAULT_STARTER_FRIENDS,
+  generateHumanLikeDelayMs,
   pruneExpiredChatMessages,
 } from './data/socialMeta';
 import { BattleSimulationState, createBattleState } from './engine/gameEngine';
@@ -86,8 +93,10 @@ import {
   MatchDurationMode,
   MatchFormat,
   MatchParticipant,
+  NotificationItem,
   PlayerColorKey,
   PlayerProfile,
+  ScheduledIncomingEvent,
   SocialPost,
 } from './types/game';
 
@@ -162,6 +171,11 @@ function loadSavedProfile(): { profile: PlayerProfile; isFirstTime: boolean } {
           ? parsed.blockedPlayerNames
           : [],
         reportedPostIds: Array.isArray(parsed.reportedPostIds) ? parsed.reportedPostIds : [],
+        notifications: Array.isArray(parsed.notifications)
+          ? parsed.notifications
+          : DEFAULT_INITIAL_NOTIFICATIONS,
+        scheduledEvents: Array.isArray(parsed.scheduledEvents) ? parsed.scheduledEvents : [],
+        darkMode: Boolean(parsed.darkMode),
         customCommanders: Array.isArray(parsed.customCommanders) ? parsed.customCommanders : [],
         customCommanderNames:
           parsed.customCommanderNames && typeof parsed.customCommanderNames === 'object'
@@ -257,6 +271,7 @@ export default function App() {
   const [counterAttackBanner, setCounterAttackBanner] = useState<string | null>(null);
   const [activeModal, setActiveModal] = useState<MetaModalTab>(null);
   const [communityTab, setCommunityTab] = useState<CommunityModalTab>(null);
+  const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
   const [friendLobbyOpen, setFriendLobbyOpen] = useState(false);
   const [inspectedPlayer, setInspectedPlayer] = useState<InspectedPlayerSummary | null>(null);
   const [preferredChatFriendId, setPreferredChatFriendId] = useState<string | null>(null);
@@ -319,10 +334,147 @@ export default function App() {
     }
   }, [profile]);
 
+  // Sync dark mode class on <html>
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', Boolean(profile.darkMode));
+  }, [profile.darkMode]);
+
   // Configure synthesized Indian audio whenever settings change
   useEffect(() => {
     indianAudio.configure(profile.musicEnabled, profile.sfxEnabled, profile.musicTheme);
   }, [profile.musicEnabled, profile.sfxEnabled, profile.musicTheme]);
+
+  // Persistent background delivery of delayed chat replies, gifts, grants & clan approvals (20s to 5h)
+  useEffect(() => {
+    const processDueEvents = () => {
+      const now = Date.now();
+      setProfile((prev) => {
+        const events = prev.scheduledEvents ?? [];
+        const due = events.filter((e) => e.deliverAt <= now);
+        if (due.length === 0) return prev;
+
+        const remaining = events.filter((e) => e.deliverAt > now);
+        let nextClanId = prev.clanId;
+        let nextPendingClans = [...(prev.pendingClanRequestIds ?? [])];
+        let nextCoins = prev.coins;
+        let nextSilver = prev.silverCoins ?? 0;
+        let nextTech = prev.upgradeTokens ?? 0;
+        let nextGems = prev.gems;
+        let nextFriends = [...(prev.friends ?? [])];
+        const addedNotifications: NotificationItem[] = [];
+
+        for (const evt of due) {
+          if (evt.kind === 'CLAN_APPROVAL' && evt.clanId) {
+            if (nextPendingClans.includes(evt.clanId)) {
+              nextClanId = evt.clanId;
+              nextPendingClans = nextPendingClans.filter((id) => id !== evt.clanId);
+              addedNotifications.push({
+                id: `notif_${evt.id}`,
+                kind: 'CLAN',
+                title: 'Clan Request Approved',
+                body: evt.text,
+                timestamp: now,
+                read: false,
+                clanId: evt.clanId,
+                symbolGlyph: '🛡️',
+                colorHex: '#059669',
+              });
+            }
+            continue;
+          }
+
+          if (evt.kind === 'GIFT_RETURN' || evt.kind === 'RESOURCE_GRANT') {
+            const amt = evt.rewardAmount ?? 0;
+            if (evt.rewardCurrency === 'GOLD') nextCoins += amt;
+            if (evt.rewardCurrency === 'SILVER') nextSilver += amt;
+            if (evt.rewardCurrency === 'TECH') nextTech += amt;
+            if (evt.rewardCurrency === 'GEMS') nextGems += amt;
+          }
+
+          if (evt.friendId) {
+            const targetFriend = nextFriends.find((f) => f.id === evt.friendId);
+            nextFriends = nextFriends.map((f) =>
+              f.id === evt.friendId
+                ? {
+                    ...f,
+                    unreadCount: (f.unreadCount ?? 0) + 1,
+                    messages: pruneExpiredChatMessages([
+                      ...f.messages,
+                      {
+                        id: `msg_in_${evt.id}`,
+                        sender: 'FRIEND',
+                        text: evt.text,
+                        giftNote: evt.giftNote,
+                        timestamp: now,
+                      },
+                    ]),
+                  }
+                : f
+            );
+
+            const isGiftEvt = evt.kind === 'GIFT_RETURN' || evt.kind === 'RESOURCE_GRANT';
+            addedNotifications.push({
+              id: `notif_${evt.id}`,
+              kind: isGiftEvt ? 'GIFT' : 'CHAT',
+              title: isGiftEvt
+                ? `Gift from ${evt.friendName ?? targetFriend?.displayName ?? 'Friend'}`
+                : `Message from ${evt.friendName ?? targetFriend?.displayName ?? 'Friend'}`,
+              body: evt.text,
+              timestamp: now,
+              read: false,
+              friendId: evt.friendId,
+              symbolGlyph: isGiftEvt
+                ? '🎁'
+                : targetFriend
+                  ? getDistrictSymbolGlyph(
+                      targetFriend.districtSymbol,
+                      targetFriend.customDistrictEmoji
+                    )
+                  : '💬',
+              colorHex: isGiftEvt
+                ? '#D97706'
+                : targetFriend
+                  ? PLAYER_COLOR_PALETTES[targetFriend.colorKey]?.baseHex ?? '#2563EB'
+                  : '#2563EB',
+            });
+          }
+        }
+
+        if (addedNotifications.length === 0 && remaining.length === events.length) {
+          return prev;
+        }
+
+        return {
+          ...prev,
+          clanId: nextClanId,
+          pendingClanRequestIds: nextPendingClans,
+          coins: nextCoins,
+          silverCoins: nextSilver,
+          upgradeTokens: nextTech,
+          gems: nextGems,
+          friends: nextFriends,
+          scheduledEvents: remaining,
+          notifications: [...addedNotifications.reverse(), ...(prev.notifications ?? [])].slice(
+            0,
+            40
+          ),
+        };
+      });
+    };
+
+    processDueEvents();
+    const timer = window.setInterval(processDueEvents, 4000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const unreadNotifCount = (profile.notifications ?? []).filter((n) => !n.read).length;
+  const prevUnreadNotifRef = useRef(unreadNotifCount);
+  useEffect(() => {
+    if (unreadNotifCount > prevUnreadNotifRef.current && profile.sfxEnabled) {
+      indianAudio.playSelectNode();
+    }
+    prevUnreadNotifRef.current = unreadNotifCount;
+  }, [unreadNotifCount, profile.sfxEnabled]);
 
   // Sync targetBattleState when user switches their origin state in Settings/Studio
   useEffect(() => {
@@ -922,6 +1074,7 @@ export default function App() {
           !prev.conqueredStates.includes(map.stateName);
 
         const xpEarned = (res.won ? 95 : 30) + (gainedNewState ? 45 : 0);
+        const prevLevel = computePlayerLevel(prev.xp ?? 0).level;
         const nextXp = (prev.xp ?? 0) + xpEarned;
         const nextLevelInfo = computePlayerLevel(nextXp);
 
@@ -953,6 +1106,32 @@ export default function App() {
           return q;
         });
 
+        const battleNotifs: NotificationItem[] = [];
+        if (nextLevelInfo.level > prevLevel) {
+          battleNotifs.push({
+            id: `notif_lvl_${Date.now()}_${nextLevelInfo.level}`,
+            kind: 'SYSTEM',
+            title: `Level Up! Level ${nextLevelInfo.level}`,
+            body: `You reached Commander Level ${nextLevelInfo.level}! Keep conquering across India.`,
+            timestamp: Date.now(),
+            read: false,
+            symbolGlyph: '⭐',
+            colorHex: '#7C3AED',
+          });
+        }
+        if (newlyReclaimedState) {
+          battleNotifs.push({
+            id: `notif_reclaim_${Date.now()}`,
+            kind: 'SYSTEM',
+            title: `Border Counter-Attack: ${newlyReclaimedState}`,
+            body: `Rivals reclaimed ${newlyReclaimedState}. Reclaim it to secure your All-India Conquest!`,
+            timestamp: Date.now(),
+            read: false,
+            symbolGlyph: '⚠️',
+            colorHex: '#DC2626',
+          });
+        }
+
         return {
           ...prev,
           xp: nextXp,
@@ -973,6 +1152,10 @@ export default function App() {
           mmr: Math.max(800, prev.mmr + (res.won ? 24 : -10)),
           festivePoints: prev.festivePoints + (res.won ? 35 : 12),
           quests: updatedQuests,
+          notifications:
+            battleNotifs.length > 0
+              ? [...battleNotifs, ...(prev.notifications ?? [])].slice(0, 40)
+              : prev.notifications,
           stats: {
             matchesWon: prev.stats.matchesWon + (res.won ? 1 : 0),
             matchesPlayed: prev.stats.matchesPlayed + 1,
@@ -1085,6 +1268,78 @@ export default function App() {
     return { nextFriends: [nf, ...existing], friendId: nf.id };
   };
 
+  const handleResetGame = () => {
+    clearMatchmakingTimers();
+    multiplayerClient.leaveRoom();
+    multiplayerClient.cancelRegionalQueue();
+    const fresh = createInitialProfile();
+    setProfile((prev) => ({
+      ...fresh,
+      displayName: prev.displayName,
+      stateName: prev.stateName,
+      districtName: prev.districtName,
+      regionId: prev.regionId,
+      language: prev.language,
+      playerColorKey: prev.playerColorKey,
+      districtSymbol: prev.districtSymbol,
+      customDistrictEmoji: prev.customDistrictEmoji,
+      bulletCategory: prev.bulletCategory,
+      bulletSymbol: prev.bulletSymbol,
+      customBulletEmoji: prev.customBulletEmoji,
+      bulletColorHex: prev.bulletColorHex,
+      darkMode: prev.darkMode,
+      musicEnabled: prev.musicEnabled,
+      sfxEnabled: prev.sfxEnabled,
+      musicTheme: prev.musicTheme,
+      lowDataMode: prev.lowDataMode,
+      notifications: [
+        {
+          id: `notif_reset_${Date.now()}`,
+          kind: 'SYSTEM',
+          title: 'Game Progress Reset',
+          body: 'Fresh campaign started! Conquer from your home district to unite all 36 states.',
+          timestamp: Date.now(),
+          read: false,
+          symbolGlyph: '🔄',
+          colorHex: '#2563EB',
+        },
+      ],
+    }));
+    setSelectedLevel(1);
+    setTargetBattleState(profile.stateName);
+    setCounterAttackBanner(null);
+    setActiveModal(null);
+    setCommunityTab(null);
+    setNotifDrawerOpen(false);
+    setBattleState(null);
+    setBattleResult(null);
+    setView('HUB');
+  };
+
+  const handleDeleteProfile = () => {
+    clearMatchmakingTimers();
+    multiplayerClient.leaveRoom();
+    multiplayerClient.cancelRegionalQueue();
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    const fresh = createInitialProfile();
+    setProfile(fresh);
+    setSelectedLevel(1);
+    setTargetBattleState(fresh.stateName);
+    setCounterAttackBanner(null);
+    setActiveModal(null);
+    setCommunityTab(null);
+    setNotifDrawerOpen(false);
+    setFriendLobbyOpen(false);
+    setInspectedPlayer(null);
+    setBattleState(null);
+    setBattleResult(null);
+    setView('ONBOARDING');
+  };
+
   // =========================================================================
   // 1. FIRST-TIME ONBOARDING (State > District / Random + Symbols & Units)
   // =========================================================================
@@ -1094,11 +1349,35 @@ export default function App() {
         <div className="w-full max-w-5xl bg-white rounded-3xl border border-slate-200 shadow-lg overflow-hidden grid grid-cols-1 lg:grid-cols-12">
           {/* Left Preview: Partitioned India Visual */}
           <div className="lg:col-span-5 bg-[#E6ECF2] p-6 flex flex-col justify-between gap-4">
-            <div>
-              <h1 className="text-3xl font-extrabold font-display tracking-tight text-slate-900">
-                {t(lang, 'appTitle')}
-              </h1>
-              <p className="text-sm text-slate-600 mt-1">{t(lang, 'tagline')}</p>
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <h1 className="text-3xl font-extrabold font-display tracking-tight text-slate-900">
+                  {t(lang, 'appTitle')}
+                </h1>
+                <p className="text-sm text-slate-600 mt-1">{t(lang, 'tagline')}</p>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setProfile((p) => ({ ...p, darkMode: !p.darkMode }))}
+                  aria-label={t(lang, 'darkMode')}
+                  className="w-9 h-9 rounded-xl bg-white/90 border border-slate-200 flex items-center justify-center text-slate-700 hover:bg-white cursor-pointer"
+                >
+                  {profile.darkMode ? <Sun className="w-4 h-4 text-amber-500" /> : <Moon className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    indianAudio.unlockAndStartMusic();
+                    setTargetBattleState(profile.stateName);
+                    setView('HUB');
+                  }}
+                  className="px-2.5 py-2 rounded-xl bg-white/90 border border-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 hover:bg-white cursor-pointer"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>{t(lang, 'back')}</span>
+                </button>
+              </div>
             </div>
             <div className="h-64 sm:h-80">
               <IndiaHubMap
@@ -1351,19 +1630,55 @@ export default function App() {
           }}
           onSendGift={(pl, kind) => {
             const cost = kind === 'GOLD' ? 50 : kind === 'SILVER' ? 100 : 5;
-            setProfile((prev) => ({
-              ...prev,
-              coins: kind === 'GOLD' ? Math.max(0, prev.coins - cost) : prev.coins,
-              silverCoins:
-                kind === 'SILVER'
-                  ? Math.max(0, (prev.silverCoins ?? 0) - cost)
-                  : prev.silverCoins,
-              upgradeTokens:
-                kind === 'TECH'
-                  ? Math.max(0, (prev.upgradeTokens ?? 0) - cost)
-                  : prev.upgradeTokens,
-              gems: kind === 'GEMS' ? Math.max(0, prev.gems - cost) : prev.gems,
-            }));
+            const retAmt = kind === 'GOLD' ? 30 : kind === 'SILVER' ? 60 : 4;
+            const retCurrency = kind === 'GOLD' ? 'GOLD' : kind === 'TECH' ? 'TECH' : 'SILVER';
+            setProfile((prev) => {
+              const ensured = ensureFriendFromInspected(pl, prev);
+              const delayedEvent: ScheduledIncomingEvent = {
+                id: `evt_pgift_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                kind: 'GIFT_RETURN',
+                deliverAt: Date.now() + generateHumanLikeDelayMs(),
+                friendId: ensured.friendId,
+                friendName: pl.displayName,
+                text: `Thank you for the gift! Sending back +${retAmt} ${retCurrency}!`,
+                giftNote: `+${retAmt} ${retCurrency}`,
+                rewardCurrency: retCurrency,
+                rewardAmount: retAmt,
+              };
+              return {
+                ...prev,
+                coins: kind === 'GOLD' ? Math.max(0, prev.coins - cost) : prev.coins,
+                silverCoins:
+                  kind === 'SILVER'
+                    ? Math.max(0, (prev.silverCoins ?? 0) - cost)
+                    : prev.silverCoins,
+                upgradeTokens:
+                  kind === 'TECH'
+                    ? Math.max(0, (prev.upgradeTokens ?? 0) - cost)
+                    : prev.upgradeTokens,
+                gems: kind === 'GEMS' ? Math.max(0, prev.gems - cost) : prev.gems,
+                friends: ensured.nextFriends.map((f) =>
+                  f.id === ensured.friendId
+                    ? {
+                        ...f,
+                        messages: pruneExpiredChatMessages([
+                          ...f.messages,
+                          {
+                            id: `gift_prof_${Date.now()}`,
+                            sender: 'SELF',
+                            text: `Sent you a gift: ${cost} ${kind}!`,
+                            actionKind: 'GIFT',
+                            actionPayload: { currency: kind, amount: cost },
+                            giftNote: `${cost} ${kind}`,
+                            timestamp: Date.now(),
+                          },
+                        ]),
+                      }
+                    : f
+                ),
+                scheduledEvents: [...(prev.scheduledEvents ?? []), delayedEvent],
+              };
+            });
           }}
           onInviteMatch={(pl, fmt) => {
             const st = getStateRecord(pl.stateName || profile.stateName);
@@ -1431,8 +1746,8 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Zone 3: Resources, Rank & Settings Trigger */}
-        <div className="flex items-center gap-3.5 shrink-0">
+        {/* Zone 3: Resources, Rank, Notifications, Dark Mode & Settings Trigger */}
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <div className="flex items-center gap-2.5 text-sm font-bold tabular-nums text-slate-800">
             <span className="flex items-center gap-1" title={t(lang, 'goldCoins')}>
               <Coins className="w-4 h-4 text-amber-500" />
@@ -1450,6 +1765,36 @@ export default function App() {
               {currentRankTier.glyph} {currentRankTier.label}
             </span>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setNotifDrawerOpen(true)}
+            aria-label={t(lang, 'notifications')}
+            title={t(lang, 'notifications')}
+            className="relative w-10 h-10 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-700 transition cursor-pointer"
+          >
+            <Bell className="w-5 h-5" />
+            {unreadNotifCount > 0 && (
+              <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums shadow-xs">
+                {unreadNotifCount > 9 ? '9+' : unreadNotifCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setProfile((prev) => ({ ...prev, darkMode: !prev.darkMode }))}
+            aria-label={t(lang, 'darkMode')}
+            title={t(lang, 'darkMode')}
+            className="w-10 h-10 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 flex items-center justify-center text-slate-700 transition cursor-pointer"
+          >
+            {profile.darkMode ? (
+              <Sun className="w-5 h-5 text-amber-500" />
+            ) : (
+              <Moon className="w-5 h-5 text-slate-700" />
+            )}
+          </button>
+
           <button
             onClick={() => setActiveModal('SETTINGS')}
             aria-label={t(lang, 'settings')}
@@ -1935,6 +2280,41 @@ export default function App() {
         onClose={() => setActiveModal(null)}
         onUpdateProfile={(updater) => setProfile(updater)}
         onPlayFestiveArena={() => handleStartRegionalArena(FESTIVE_EVENT_MAP)}
+        onResetGame={handleResetGame}
+        onDeleteProfile={handleDeleteProfile}
+      />
+
+      <NotificationDrawer
+        open={notifDrawerOpen}
+        profile={profile}
+        onClose={() => setNotifDrawerOpen(false)}
+        onMarkAllRead={() =>
+          setProfile((prev) => ({
+            ...prev,
+            notifications: (prev.notifications ?? []).map((n) => ({ ...n, read: true })),
+          }))
+        }
+        onClearAll={() =>
+          setProfile((prev) => ({
+            ...prev,
+            notifications: [],
+          }))
+        }
+        onSelectNotification={(item) => {
+          setProfile((prev) => ({
+            ...prev,
+            notifications: (prev.notifications ?? []).map((n) =>
+              n.id === item.id ? { ...n, read: true } : n
+            ),
+          }));
+          setNotifDrawerOpen(false);
+          if ((item.kind === 'CHAT' || item.kind === 'GIFT') && item.friendId) {
+            setPreferredChatFriendId(item.friendId);
+            setCommunityTab('FRIENDS');
+          } else if (item.kind === 'CLAN') {
+            setCommunityTab('CLANS');
+          }
+        }}
       />
 
       <CommunityPanels
@@ -1971,8 +2351,21 @@ export default function App() {
         }}
         onSendGift={(pl, kind) => {
           const cost = kind === 'GOLD' ? 50 : kind === 'SILVER' ? 100 : 5;
+          const retAmt = kind === 'GOLD' ? 30 : kind === 'SILVER' ? 60 : 4;
+          const retCurrency = kind === 'GOLD' ? 'GOLD' : kind === 'TECH' ? 'TECH' : 'SILVER';
           setProfile((prev) => {
             const ensured = ensureFriendFromInspected(pl, prev);
+            const delayedEvent: ScheduledIncomingEvent = {
+              id: `evt_hgift_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              kind: 'GIFT_RETURN',
+              deliverAt: Date.now() + generateHumanLikeDelayMs(),
+              friendId: ensured.friendId,
+              friendName: pl.displayName,
+              text: `Thank you for the gift! Sending back +${retAmt} ${retCurrency}!`,
+              giftNote: `+${retAmt} ${retCurrency}`,
+              rewardCurrency: retCurrency,
+              rewardAmount: retAmt,
+            };
             return {
               ...prev,
               coins: kind === 'GOLD' ? Math.max(0, prev.coins - cost) : prev.coins,
@@ -1985,7 +2378,26 @@ export default function App() {
                   ? Math.max(0, (prev.upgradeTokens ?? 0) - cost)
                   : prev.upgradeTokens,
               gems: kind === 'GEMS' ? Math.max(0, prev.gems - cost) : prev.gems,
-              friends: ensured.nextFriends,
+              friends: ensured.nextFriends.map((f) =>
+                f.id === ensured.friendId
+                  ? {
+                      ...f,
+                      messages: pruneExpiredChatMessages([
+                        ...f.messages,
+                        {
+                          id: `gift_h_${Date.now()}`,
+                          sender: 'SELF',
+                          text: `Sent you a gift: ${cost} ${kind}!`,
+                          actionKind: 'GIFT',
+                          actionPayload: { currency: kind, amount: cost },
+                          giftNote: `${cost} ${kind}`,
+                          timestamp: Date.now(),
+                        },
+                      ]),
+                    }
+                  : f
+              ),
+              scheduledEvents: [...(prev.scheduledEvents ?? []), delayedEvent],
             };
           });
         }}

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   Award,
   Ban,
   Check,
@@ -43,6 +44,7 @@ import {
   computePlayerLevel,
   computeRankTier,
   DEFAULT_CLANS,
+  generateHumanLikeDelayMs,
   getContextSuggestedReplies,
   LUCKY_WHEEL_SLICES,
   MARKETPLACE_ITEMS,
@@ -67,6 +69,7 @@ import {
   MatchFormat,
   PlayerColorKey,
   PlayerProfile,
+  ScheduledIncomingEvent,
   SocialComment,
   SocialPost,
 } from '../types/game';
@@ -395,32 +398,29 @@ export const CommunityPanels: React.FC<CommunityPanelsProps> = ({
     if (privacy === 'REQUEST') {
       const pending = profile.pendingClanRequestIds ?? [];
       if (pending.includes(clan.id)) {
-        // Simulate leader review approval
-        onUpdateProfile((p) => ({
-          ...p,
-          clanId: clan.id,
-          pendingClanRequestIds: (p.pendingClanRequestIds ?? []).filter((id) => id !== clan.id),
-        }));
-        setClanNote(`Clan Leader approved! Welcome to [${clan.tag}] ${clan.name}!`);
-      } else {
-        onUpdateProfile((p) => ({
-          ...p,
-          pendingClanRequestIds: [...(p.pendingClanRequestIds ?? []), clan.id],
-        }));
-        setClanNote(`Join request sent to [${clan.tag}] ${clan.name}. Leader reviewing...`);
-        const tAppr = window.setTimeout(() => {
-          onUpdateProfile((p) => {
-            if (!(p.pendingClanRequestIds ?? []).includes(clan.id)) return p;
-            return {
-              ...p,
-              clanId: clan.id,
-              pendingClanRequestIds: (p.pendingClanRequestIds ?? []).filter((id) => id !== clan.id),
-            };
-          });
-          setClanNote(`Accepted into [${clan.tag}] ${clan.name}!`);
-        }, 2200);
-        chatTimersRef.current.push(tAppr);
+        setClanNote(
+          `Request to [${clan.tag}] ${clan.name} is still pending Clan Leader review.`
+        );
+        return;
       }
+
+      const approvalEvent: ScheduledIncomingEvent = {
+        id: `evt_clan_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'CLAN_APPROVAL',
+        deliverAt: Date.now() + generateHumanLikeDelayMs(),
+        clanId: clan.id,
+        clanName: `[${clan.tag}] ${clan.name}`,
+        text: `Clan Leader approved your join request for [${clan.tag}] ${clan.name}!`,
+      };
+
+      onUpdateProfile((p) => ({
+        ...p,
+        pendingClanRequestIds: [...(p.pendingClanRequestIds ?? []), clan.id],
+        scheduledEvents: [...(p.scheduledEvents ?? []), approvalEvent],
+      }));
+      setClanNote(
+        `Join request sent to [${clan.tag}] ${clan.name}. Clan Leader will review and notify you later.`
+      );
       return;
     }
 
@@ -481,8 +481,18 @@ export const CommunityPanels: React.FC<CommunityPanelsProps> = ({
     if (!preset) return;
 
     const friendId = selectedFriend.id;
+    const friendName = selectedFriend.displayName;
     const replyText =
       preset.autoReplyPool[Math.floor(Math.random() * preset.autoReplyPool.length)];
+
+    const replyEvent: ScheduledIncomingEvent = {
+      id: `evt_chat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'CHAT_REPLY',
+      deliverAt: Date.now() + generateHumanLikeDelayMs(),
+      friendId,
+      friendName,
+      text: replyText,
+    };
 
     onUpdateProfile((prev) => ({
       ...prev,
@@ -503,31 +513,12 @@ export const CommunityPanels: React.FC<CommunityPanelsProps> = ({
             }
           : f
       ),
+      scheduledEvents: [...(prev.scheduledEvents ?? []), replyEvent],
     }));
 
-    const tId = window.setTimeout(() => {
-      onUpdateProfile((prev) => ({
-        ...prev,
-        friends: (prev.friends ?? []).map((f) =>
-          f.id === friendId
-            ? {
-                ...f,
-                messages: pruneExpiredChatMessages([
-                  ...f.messages,
-                  {
-                    id: `msg_r_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-                    sender: 'FRIEND',
-                    text: replyText,
-                    timestamp: Date.now(),
-                  },
-                ]),
-              }
-            : f
-        ),
-      }));
+    requestAnimationFrame(() => {
       chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, 680);
-    chatTimersRef.current.push(tId);
+    });
   };
 
   const handleSendFriendGift = (kind: 'GOLD' | 'SILVER' | 'TECH' | 'GEMS') => {
@@ -548,6 +539,24 @@ export const CommunityPanels: React.FC<CommunityPanelsProps> = ({
           : kind === 'TECH'
             ? '5 Tech Tokens'
             : '5 Gems';
+
+    const returnPool = [
+      { type: 'SILVER' as const, amt: 60, text: 'Thank you! Sent back +60 Silver Coins for your upgrades!' },
+      { type: 'TECH' as const, amt: 4, text: 'Appreciated! Here are +4 Tech Tokens in return!' },
+      { type: 'GOLD' as const, amt: 30, text: 'Thanks friend! Sending +30 Gold Coins back to you!' },
+    ];
+    const ret = returnPool[Math.floor(Math.random() * returnPool.length)];
+    const giftReturnEvent: ScheduledIncomingEvent = {
+      id: `evt_gift_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      kind: 'GIFT_RETURN',
+      deliverAt: Date.now() + generateHumanLikeDelayMs(),
+      friendId,
+      friendName,
+      text: ret.text,
+      giftNote: `+${ret.amt} ${ret.type}`,
+      rewardCurrency: ret.type,
+      rewardAmount: ret.amt,
+    };
 
     onUpdateProfile((prev) => ({
       ...prev,
@@ -576,44 +585,14 @@ export const CommunityPanels: React.FC<CommunityPanelsProps> = ({
             }
           : f
       ),
+      scheduledEvents: [...(prev.scheduledEvents ?? []), giftReturnEvent],
     }));
 
     setGiftBanner(`Sent ${label} to ${friendName}! (+15 Season pts)`);
     setChatActionTrayOpen(false);
-
-    const tReply = window.setTimeout(() => {
-      const returnPool = [
-        { type: 'SILVER' as const, amt: 60, text: 'Thank you! Sent back +60 Silver Coins for your upgrades!' },
-        { type: 'TECH' as const, amt: 4, text: 'Appreciated! Here are +4 Tech Tokens in return!' },
-        { type: 'GOLD' as const, amt: 30, text: 'Thanks friend! Sending +30 Gold Coins back to you!' },
-      ];
-      const ret = returnPool[Math.floor(Math.random() * returnPool.length)];
-      onUpdateProfile((prev) => ({
-        ...prev,
-        coins: ret.type === 'GOLD' ? prev.coins + ret.amt : prev.coins,
-        silverCoins: ret.type === 'SILVER' ? (prev.silverCoins ?? 0) + ret.amt : prev.silverCoins,
-        upgradeTokens: ret.type === 'TECH' ? (prev.upgradeTokens ?? 0) + ret.amt : prev.upgradeTokens,
-        friends: (prev.friends ?? []).map((f) =>
-          f.id === friendId
-            ? {
-                ...f,
-                messages: pruneExpiredChatMessages([
-                  ...f.messages,
-                  {
-                    id: `gift_back_${Date.now()}`,
-                    sender: 'FRIEND',
-                    text: ret.text,
-                    giftNote: `+${ret.amt} ${ret.type}`,
-                    timestamp: Date.now(),
-                  },
-                ]),
-              }
-            : f
-        ),
-      }));
-      indianAudio.playVictory();
-    }, 900);
-    chatTimersRef.current.push(tReply);
+    requestAnimationFrame(() => {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    });
   };
 
   const handleChatPlusAction = (
@@ -628,6 +607,19 @@ export const CommunityPanels: React.FC<CommunityPanelsProps> = ({
     if (kind === 'REQUEST_CURRENCY') {
       const currency = opts?.currency ?? 'GOLD';
       const amount = opts?.amount ?? 40;
+      const grantAmt = Math.max(2, Math.round(amount * 0.75));
+      const grantEvent: ScheduledIncomingEvent = {
+        id: `evt_grant_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'RESOURCE_GRANT',
+        deliverAt: Date.now() + generateHumanLikeDelayMs(),
+        friendId,
+        friendName,
+        text: `Happy to help! Sent you +${grantAmt} ${currency}!`,
+        giftNote: `+${grantAmt} ${currency}`,
+        rewardCurrency: currency,
+        rewardAmount: grantAmt,
+      };
+
       onUpdateProfile((prev) => ({
         ...prev,
         friends: (prev.friends ?? []).map((f) =>
@@ -648,44 +640,22 @@ export const CommunityPanels: React.FC<CommunityPanelsProps> = ({
               }
             : f
         ),
+        scheduledEvents: [...(prev.scheduledEvents ?? []), grantEvent],
       }));
 
-      setGiftBanner(`Requested ${amount} ${currency} from ${friendName}.`);
-
-      const tResp = window.setTimeout(() => {
-        const grantAmt = Math.max(2, Math.round(amount * 0.75));
-        onUpdateProfile((prev) => ({
-          ...prev,
-          coins: currency === 'GOLD' ? prev.coins + grantAmt : prev.coins,
-          silverCoins: currency === 'SILVER' ? (prev.silverCoins ?? 0) + grantAmt : prev.silverCoins,
-          upgradeTokens:
-            currency === 'TECH' ? (prev.upgradeTokens ?? 0) + grantAmt : prev.upgradeTokens,
-          gems: currency === 'GEMS' ? prev.gems + grantAmt : prev.gems,
-          friends: (prev.friends ?? []).map((f) =>
-            f.id === friendId
-              ? {
-                  ...f,
-                  messages: pruneExpiredChatMessages([
-                    ...f.messages,
-                    {
-                      id: `req_ok_${Date.now()}`,
-                      sender: 'FRIEND',
-                      text: `Happy to help! Sent you +${grantAmt} ${currency}!`,
-                      giftNote: `+${grantAmt} ${currency}`,
-                      timestamp: Date.now(),
-                    },
-                  ]),
-                }
-              : f
-          ),
-        }));
-        indianAudio.playVictory();
-      }, 950);
-      chatTimersRef.current.push(tResp);
+      setGiftBanner(`Requested ${amount} ${currency} from ${friendName}. You will be notified when they reply.`);
       return;
     }
 
     if (kind === 'MATCH_INVITE') {
+      const inviteReplyEvent: ScheduledIncomingEvent = {
+        id: `evt_minv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'CHAT_REPLY',
+        deliverAt: Date.now() + generateHumanLikeDelayMs(),
+        friendId,
+        friendName,
+        text: `Saw your ${rematchState} match invite! I am ready — tap Rematch whenever you launch!`,
+      };
       onUpdateProfile((prev) => ({
         ...prev,
         friends: (prev.friends ?? []).map((f) =>
@@ -706,12 +676,21 @@ export const CommunityPanels: React.FC<CommunityPanelsProps> = ({
               }
             : f
         ),
+        scheduledEvents: [...(prev.scheduledEvents ?? []), inviteReplyEvent],
       }));
       setGiftBanner(`Sent Match Invite in ${rematchState} to ${friendName}!`);
       return;
     }
 
     if (kind === 'CLAN_INVITE' && myClan) {
+      const clanReplyEvent: ScheduledIncomingEvent = {
+        id: `evt_cinv_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        kind: 'CHAT_REPLY',
+        deliverAt: Date.now() + generateHumanLikeDelayMs(),
+        friendId,
+        friendName,
+        text: `Thanks for inviting me to [${myClan.tag}] ${myClan.name}! Looking forward to 2v2 Clan Wars!`,
+      };
       onUpdateProfile((prev) => ({
         ...prev,
         friends: (prev.friends ?? []).map((f) =>
@@ -732,6 +711,7 @@ export const CommunityPanels: React.FC<CommunityPanelsProps> = ({
               }
             : f
         ),
+        scheduledEvents: [...(prev.scheduledEvents ?? []), clanReplyEvent],
       }));
       setGiftBanner(`Sent [${myClan.tag}] Clan Invite to ${friendName}!`);
     }
@@ -1086,27 +1066,45 @@ export const CommunityPanels: React.FC<CommunityPanelsProps> = ({
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
       <div className="bg-white w-full max-w-4xl max-h-[92vh] rounded-2xl shadow-2xl border border-slate-200 flex flex-col overflow-hidden">
-        {/* Top Modal Header + Multi-Currency + Level Strip */}
-        <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0 bg-slate-50/70">
-          <div className="flex items-center gap-1.5 overflow-x-auto">
-            {NAV_TABS.map(({ id, label, Icon }) => {
-              const active = activeTab === id;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => onSelectTab(id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
-                    active
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{label}</span>
-                </button>
-              );
-            })}
+        {/* Top Modal Header + Back Button + Multi-Currency + Level Strip */}
+        <div className="px-4 sm:px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 shrink-0 bg-slate-50/70">
+          <div className="flex items-center gap-2 overflow-x-auto min-w-0">
+            <button
+              type="button"
+              onClick={() => {
+                if (activeTab === 'CLANS' && showCreateClan) {
+                  setShowCreateClan(false);
+                } else if (activeTab === 'FRIENDS' && friendsSubTab === 'DISCOVER') {
+                  setFriendsSubTab('CHAT');
+                } else {
+                  onClose();
+                }
+              }}
+              className="px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{t(lang, 'back')}</span>
+            </button>
+            <div className="flex items-center gap-1.5 overflow-x-auto">
+              {NAV_TABS.map(({ id, label, Icon }) => {
+                const active = activeTab === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => onSelectTab(id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition whitespace-nowrap cursor-pointer ${
+                      active
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                    <span>{label}</span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
@@ -1461,22 +1459,22 @@ export const CommunityPanels: React.FC<CommunityPanelsProps> = ({
 
                           <button
                             type="button"
-                            disabled={!isMember && !elig.ok}
+                            disabled={isPending || (!isMember && !elig.ok)}
                             onClick={() => handleJoinClanClick(clan)}
-                            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer ${
+                            className={`px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 ${
                               isMember
-                                ? 'bg-blue-600 text-white'
+                                ? 'bg-blue-600 text-white cursor-pointer'
                                 : isPending
-                                  ? 'bg-amber-500 text-white'
+                                  ? 'bg-amber-100 text-amber-800 border border-amber-300 cursor-not-allowed'
                                   : elig.ok
-                                    ? 'bg-slate-900 text-white hover:bg-slate-800'
+                                    ? 'bg-slate-900 text-white hover:bg-slate-800 cursor-pointer'
                                     : 'bg-slate-100 text-slate-400 cursor-not-allowed'
                             }`}
                           >
                             {isMember
                               ? 'Joined'
                               : isPending
-                                ? 'Pending (Approve)'
+                                ? 'Pending'
                                 : privacy === 'REQUEST'
                                   ? 'Request'
                                   : privacy === 'PRIVATE'

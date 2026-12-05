@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  ArrowLeft,
   Ban,
   Check,
   Coins,
@@ -126,10 +127,18 @@ export const PlayerProfileModal: React.FC<PlayerProfileModalProps> = ({
     <div className="fixed inset-0 z-[60] bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
       <div className="bg-white w-full max-w-xl max-h-[90vh] rounded-2xl border border-slate-200 shadow-2xl flex flex-col overflow-hidden">
         {/* Header Banner */}
-        <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3.5 min-w-0">
+        <div className="px-4 sm:px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-2.5 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-bold flex items-center gap-1 cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>{t(lang, 'back')}</span>
+            </button>
             <div
-              className="w-14 h-14 rounded-2xl flex items-center justify-center text-3xl shrink-0 border-2 border-white/80 shadow"
+              className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center text-2xl sm:text-3xl shrink-0 border-2 border-white/80 shadow"
               style={{ backgroundColor: colorHex }}
             >
               {symbolGlyph}

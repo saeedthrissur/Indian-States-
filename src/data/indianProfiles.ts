@@ -20,6 +20,7 @@ import {
   getStateRecord,
 } from './indianDistricts';
 import {
+  DEFAULT_INITIAL_NOTIFICATIONS,
   DEFAULT_SOCIAL_POSTS,
   DEFAULT_STARTER_FRIENDS,
 } from './socialMeta';
@@ -1024,6 +1025,9 @@ export function createInitialProfile(): PlayerProfile {
     postedSocialPresetIds: [],
     blockedPlayerNames: [],
     reportedPostIds: [],
+    notifications: DEFAULT_INITIAL_NOTIFICATIONS,
+    scheduledEvents: [],
+    darkMode: false,
     customCommanders: [],
     customCommanderNames: {},
     customFestivals: [],
