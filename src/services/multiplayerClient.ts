@@ -72,7 +72,11 @@ class MultiplayerClient {
 
   public connect(profile: PlayerProfile) {
     this.latestProfile = profile;
-    if (profile.lowDataMode) {
+    if (
+      profile.lowDataMode ||
+      (typeof window !== 'undefined' &&
+        (window.location.hostname.endsWith('.github.io') || window.location.protocol === 'file:'))
+    ) {
       this.disconnect();
       return;
     }
